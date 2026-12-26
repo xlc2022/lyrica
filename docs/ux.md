@@ -322,7 +322,7 @@ with the action it describes. Apply §4 to copy when changing a control.
 | Opening a thread | it opens at its newest message, and the conversation follows the bottom while anything in it or around it changes size, until the person scrolls up; what the person opens themselves (a marker, a run, Show more) opens in place while they are scrolled up, and at the bottom the view follows it down as far as keeps what they pressed in view |
 | Messages or streamed text arriving while the person has scrolled up | a small secondary **Jump to latest** button at the foot of the conversation (ux §3's secondary button, §4's noun label), which takes the person back down to the latest text; it appears only while new content landed below the fold, and goes away once the person is at the bottom again |
 | A subagent | a **card** in the conversation that expands to its work and takes messages, headed by its role with the model's short name muted beside it (the full label as its tooltip); a `delegate` call that starts nothing is a card headed by what it is (Subagent status, Subagent wait, Subagent run stopped, Subagent models, Message to the <role>), status and models showing what came back, and a failed call its error |
-| Dictating a message | the mic in the message box's row; the box's placeholder while listening |
+| Dictating a message | the mic in the message box's row; the box's placeholder while listening; a recording that couldn't be transcribed: the reason in the box above the text, with **Transcribe again** and **Discard** links |
 | Hearing a message read aloud | **Read aloud** in the agent message's action row, only when the message has text (never on one that is only cards and markers); with **Read aloud while agent writes** on, also on the streaming reply, once it has words |
 | Read aloud while agent writes | a switch under Speech in Settings, Appearance |
 | A thread or message Lyrica mentions | a **link** in the agent's reply: the thread's current title, opening the thread; no state dot (the sidebar row and the pending bar carry the state) and no pool colour; "a forgotten thread" in plain text when it's gone. Never the raw ID |
@@ -572,7 +572,7 @@ Embedding table, Disk, RAM, GPU, Not this model, Add…, Reset, Look at
 images, Videos, Play, Making a clip, Animating an image, Copying a clip's moves,
 Editing a clip, Extending a clip, Upscaling a clip, started, Clip, sound, Waiting,
 Decoding, Upscaling, Encoding, Dictation, dictation (a model list pill), = Private,
-Dictate, Read aloud, Stop reading, Read aloud while agent writes, Unlock when the
+Dictate, Transcribe again, Read aloud, Stop reading, Read aloud while agent writes, Unlock when the
 server starts, Tool network, Persona changes, Send when the turn ends, Permissions,
 Command rules, Allow bypass, Allow bypass for “`<name>`”?, Bypass permissions,
 Local services (localhost), Uploads, Mullvad, Page reader, Fallback, Free models

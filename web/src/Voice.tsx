@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorFrom, type Speech, type Transcription } from "./api.ts";
 import { Icon } from "./icons.tsx";
+import { ErrorText } from "./ui.tsx";
 import SHARED_UI from "./shared.json";
 
 const RATE = 16_000;
@@ -26,8 +27,11 @@ function micProblem(e: unknown): string {
 
 /**
  * Dictation: `start` records until `stop`, which transcribes the clip and
- * hands the text to `onText`; `discard` throws the clip away. Problems go to
- * `onError` as plain sentences. Starting stops anything being read aloud.
+ * hands the text to `onText`; `discard` throws the clip away. A clip that
+ * couldn't be transcribed stays in memory as `failed`, with the reason, for
+ * `again` or `discard`; a new recording takes its place. The microphone's
+ * problems go to `onError` as plain sentences. Starting stops anything being
+ * read aloud.
  */
 export function useDictation({ base, onText, onError }: {
   base: string | (() => Promise<string>); onText: (text: string) => void; onError: (message: string) => void;
@@ -36,6 +40,7 @@ export function useDictation({ base, onText, onError }: {
   const [seconds, setSeconds] = useState(0);
   const rec = useRef<{ stream: MediaStream; ctx: AudioContext; chunks: Float32Array[]; timer: ReturnType<typeof setInterval>; startedAt: number }>(undefined);
   const transcribing = useRef<AbortController>(undefined);
+  const [failed, setFailed] = useState<{ samples: Float32Array; reason: string }>();
   // The start on its way (the browser asking for the microphone, the recorder loading), until it records or fails; a discard ends it too.
   const starting = useRef<object>(undefined);
 
@@ -54,18 +59,13 @@ export function useDictation({ base, onText, onError }: {
     teardown();
     transcribing.current?.abort();
     transcribing.current = undefined;
+    setFailed(undefined);
     setState("idle");
     setSeconds(0);
   }, [teardown]);
 
-  const stop = useCallback(async () => {
-    const r = rec.current;
-    if (!r) return;
-    const rate = r.ctx.sampleRate;
-    const chunks = teardown();
-    const samples = join(chunks, rate);
-    // A press and release with nothing said isn't a clip.
-    if (samples.length < RATE / 4) { setState("idle"); setSeconds(0); return; }
+  const transcribe = useCallback(async (samples: Float32Array) => {
+    setFailed(undefined);
     setState("transcribing");
     const abort = new AbortController();
     transcribing.current = abort;
@@ -80,7 +80,7 @@ export function useDictation({ base, onText, onError }: {
         if (text) onText(text);
       }
     } catch (e) {
-      if (!abort.signal.aborted) onError((e as Error).message);
+      if (!abort.signal.aborted) setFailed({ samples, reason: (e as Error).message });
     } finally {
       if (transcribing.current === abort) {
         transcribing.current = undefined;
@@ -88,7 +88,18 @@ export function useDictation({ base, onText, onError }: {
         setSeconds(0);
       }
     }
-  }, [base, teardown, onText, onError]);
+  }, [base, onText]);
+
+  const stop = useCallback(async () => {
+    const r = rec.current;
+    if (!r) return;
+    const rate = r.ctx.sampleRate;
+    const chunks = teardown();
+    const samples = join(chunks, rate);
+    // A press and release with nothing said isn't a clip.
+    if (samples.length < RATE / 4) { setState("idle"); setSeconds(0); return; }
+    await transcribe(samples);
+  }, [teardown, transcribe]);
 
   const start = useCallback(async () => {
     if (starting.current || rec.current || transcribing.current) return;
@@ -128,6 +139,7 @@ export function useDictation({ base, onText, onError }: {
       }, 250);
       rec.current = { stream, ctx, chunks, timer, startedAt };
       setSeconds(0);
+      setFailed(undefined);
       setState("recording");
     } catch {
       release();
@@ -140,7 +152,8 @@ export function useDictation({ base, onText, onError }: {
   // Leaving the page throws the clip away.
   useEffect(() => discard, [discard]);
 
-  return { state, seconds, start, stop, discard };
+  const again = useCallback(() => { if (failed && !starting.current && !rec.current && !transcribing.current) void transcribe(failed.samples); }, [failed, transcribe]);
+  return { state, seconds, start, stop, discard, failed: failed?.reason, again };
 }
 
 /** The microphone and its sample rate, for tests: `AudioContext` and `createMediaStreamSource`, reduced to what `openContext` uses. */
@@ -209,6 +222,19 @@ function wav(samples: Float32Array): ArrayBuffer {
 }
 
 export const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+/** A clip that couldn't be transcribed, above the message box: why, and what to do with it. */
+export function FailedClip({ mic }: { mic: Pick<ReturnType<typeof useDictation>, "failed" | "again" | "discard"> }) {
+  return mic.failed ? (
+    <div className="mic-failed">
+      <ErrorText error={mic.failed} />
+      <span>
+        <button type="button" className="link" title="Send the same recording again" onClick={mic.again}>Transcribe again</button>
+        <button type="button" className="link" title="Delete the recording" onClick={mic.discard}>Discard</button>
+      </span>
+    </div>
+  ) : null;
+}
 
 /** The mic in the message box's row: accent and pulsing while recording, muted and pulsing while transcribing. */
 export function MicButton({ state, seconds, speech, onStart, onStop }: {

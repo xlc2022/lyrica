@@ -985,6 +985,7 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
   .group-head .chev-ic { margin: 0 15px; }
   button.icon-btn, button.icon.sm { width: 44px; height: 44px; min-height: 44px; }
   .head-actions button.sm, .head-actions a.sm, .drawer button.sm, .drawer .quiet, .drawer .link, .drawer .seg button { min-height: 44px; min-width: 44px; }
+  .mic-failed .link { min-height: 44px; }
   .thread-head .head-actions { gap: 2px; }
   button.code-copy, button.copy-button, .rich-block .seg button { min-height: 44px; min-width: 44px; }
   .chips button { min-width: 44px; }
@@ -1012,6 +1013,9 @@ dialog::backdrop { background: rgb(0 0 0 / 0.35); }
 .mic .elapsed { font: 12px/1 var(--mono); font-variant-numeric: tabular-nums; color: var(--muted); padding-right: 4px; }
 .composer .mic[data-state="recording"] button.icon { color: var(--accent); animation: pulse 1.4s ease-in-out infinite; }
 .composer .mic[data-state="transcribing"] button.icon { color: var(--muted); opacity: 1; animation: pulse 1.4s ease-in-out infinite; }
+.mic-failed { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; font-size: 13px; padding: 4px 14px 0; }
+.mic-failed .error { flex: 1 1 220px; }
+.mic-failed span { display: inline-flex; gap: 12px; }
 .composer[data-mic="recording"] textarea::placeholder { color: var(--accent); }
 /* The thread list's sections (Today, a group…), each a label and its rows. */
 .threads > li, .threads-in { list-style: none; margin: 0; padding: 0; display: grid; gap: 1px; }

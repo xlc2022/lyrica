@@ -2019,8 +2019,11 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   With no Dictation model usable here (`ThreadSettings.speech.transcribe`:
   none set, or every one down), the mic
   is disabled and its tooltip is lyricad's reason. "Allow the microphone in
-  your browser" and lyricad's refusals show in the conversation's error line
-  above the box, never as a toast or in the placeholder.
+  your browser" shows in the conversation's error line above the box, never
+  as a toast or in the placeholder. A clip that couldn't be transcribed
+  stays in memory: the reason shows in the box above the text, with
+  **Transcribe again**, which sends the same clip, and **Discard**. A new
+  recording, leaving the thread or changing Home's pool deletes it.
 - **Read aloud** is the speaker icon in the agent message's action row,
   before React and ⋯, that plays lyricad's PCM stream for that message
   (`…/messages/:n/speech`) through Web Audio as it arrives; the AudioContext

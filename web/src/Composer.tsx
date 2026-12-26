@@ -13,7 +13,7 @@ import { agentName } from "./name.ts";
 import { ATTACH_EVENT, ATTACH_KEY, EDIT_IMAGE_EVENT, EDIT_MESSAGE_EVENT, type EditMessageRequest, take, type AttachRequest, type EditImageRequest } from "./links.ts";
 import { basename, findPaths, isImagePath, PATH, Thumb, type FileLinks } from "./paths.tsx";
 import { ModePicker, nextMode, ToolsMenu, type GrantedMachine } from "./Modes.tsx";
-import { MicButton, stopReading, useDictation } from "./Voice.tsx";
+import { FailedClip, MicButton, stopReading, useDictation } from "./Voice.tsx";
 import { sendsOnEnter, useAlive } from "./ui.tsx";
 import { useCommands, type CommandEnv } from "./Commands.tsx";
 import SHARED_UI from "./shared.json";
@@ -241,6 +241,7 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
             ))}
           </ul>
         )}
+        <FailedClip mic={mic} />
         <div className="composer-box">
           <textarea
             ref={area}
