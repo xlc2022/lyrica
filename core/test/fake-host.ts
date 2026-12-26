@@ -29,7 +29,7 @@ export interface Recipe { id: string; name: string; state: "proposed" | "confirm
  * proofs, pinned clients only everywhere else, /v1 (models and streaming
  * chat), /host/v1/models, status, pause and resume.
  */
-export async function fakeHost(opts: { name?: string; models?: HostModel[]; port?: number; identity?: ReturnType<typeof makeIdentity> } = {}) {
+export async function fakeHost(opts: { name?: string; models?: HostModel[]; /** How long a transcription takes, as on a busy GPU. */ transcribeMs?: number; port?: number; identity?: ReturnType<typeof makeIdentity> } = {}) {
   let identity = opts.identity ?? makeIdentity(opts.name ?? "fake-host");
   let code: string | undefined;
   let tries = 0;
@@ -294,7 +294,10 @@ export async function fakeHost(opts: { name?: string; models?: HostModel[]; port
         speech.push(url.pathname);
         if (paused) return json(res, 503, { error: { code: "paused", message: "The host is paused." } });
         if (speechDown) return json(res, 503, { error: { code: speechDown, message: "The speech server isn't running." } });
-        if (url.pathname === "/v1/audio/transcriptions") return json(res, 200, { text: "heard on the host" });
+        if (url.pathname === "/v1/audio/transcriptions") {
+          if (opts.transcribeMs) await new Promise((r) => setTimeout(r, opts.transcribeMs));
+          return json(res, 200, { text: "heard on the host" });
+        }
         res.writeHead(200, { "content-type": "audio/pcm" });
         return res.end(Buffer.alloc(4800));
       }

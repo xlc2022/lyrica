@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CloudModelForbidden, namesTranscriber, NoModel, Offline, type CallContext } from "../src/index.ts";
 import { fakeHost } from "./fake-host.ts";
 import { deadUrl } from "./fake-openai.ts";
@@ -188,6 +188,19 @@ describe("speaking", () => {
     // A second language of yours keeps the first.
     s.models.setOfferingSettings(s.ada, id, { voices: { zh: "zf_xiaobei" } });
     expect(s.models.offeringSettings(s.ada.id, id).values.voices).toEqual({ en: "am_adam", zh: "zf_xiaobei" });
+  });
+
+  it("waits for a paired host whose GPU is busy past the two minutes other endpoints have", async () => {
+    const s = await setup();
+    const host = await fakeHost({ transcribeMs: 400, models: [{ id: "whisper-large-v3-turbo", kind: "transcribe" }] });
+    const ep = await s.models.pairHost(s.ada, { name: "3090", addresses: [host.address], code: host.newCode() });
+    const [stt] = await s.models.discover(s.ada, ep.id);
+    s.models.setColumnTask(s.ada.id, "private", "speech.transcribe", [{ offeringId: stt!.id }]);
+    // A minute of the limits passes in a tenth of a second.
+    const real = AbortSignal.timeout.bind(AbortSignal);
+    const spy = vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => real(ms / 600));
+    try { expect((await s.models.transcribe(s.ctx({ pool: "private", localOnly: true }), wav(1))).text).toBe("heard on the host"); }
+    finally { spy.mockRestore(); }
   });
 
   it("reads a host's speech models from its discovery, calls them over its pinned connection, and falls back when its speech server is off, leaving chat on the host", async () => {

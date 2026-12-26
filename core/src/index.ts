@@ -25,6 +25,7 @@ export * from "./store/caps.ts";
 export { forgetVectors, VECTOR_CACHE_BYTES } from "./store/vector-cache.ts";
 export { citationsIn, firstLine, kindOf, searchWords, sentenceCiting, splitId, stripCitations, UNSPACED, type Kind } from "./store/refs.ts";
 export * from "./models/index.ts";
+export * from "./models/image-size.ts";
 export * from "./forge/types.ts";
 export * from "./forge/github.ts";
 export * from "./forge/forgejo.ts";

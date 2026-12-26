@@ -2572,7 +2572,7 @@ export class Models {
 
   private speechTarget(r: Resolution): SpeechTarget {
     const ep = r.endpoint;
-    return { fetch: this.fetchFor(ep) ?? fetch, baseUrl: ep.baseUrl, ...(ep.apiKey ? { apiKey: ep.apiKey } : {}), modelId: r.offering.modelId, name: ep.name };
+    return { fetch: this.fetchFor(ep) ?? fetch, baseUrl: ep.baseUrl, ...(ep.apiKey ? { apiKey: ep.apiKey } : {}), modelId: r.offering.modelId, name: ep.name, host: ep.api === "host" };
   }
 
   /** The level a model thinks at when it can't turn thinking off: medium, or the nearest it has. Undefined when it can't think. */
