@@ -4,7 +4,7 @@
 // conversation and no credentials, so a page that talks it round can only change its answer, which stays short and
 // stays marked as outside content. The call goes through core/models with the thread's own CallContext, so a private
 // or local-only thread's page stays local.
-import { CloudModelForbidden, isRestricted, type CallContext, type Models } from "@lyrica/core";
+import { CloudModelForbidden, isRestricted, replyFailure, type CallContext, type Models } from "@lyrica/core";
 import { timedReply } from "./context.ts";
 import { modelRuntimeFor, piModelFor } from "./models.ts";
 
@@ -41,7 +41,7 @@ export function createPageReader(o: { models: Models; call(): CallContext; threa
         systemPrompt: SYSTEM,
         messages: [{ role: "user", content: prompt, timestamp: Date.now() }],
       }, { signal }), model.contextWindow);
-      if (r.stopReason === "error") throw new Error(r.errorMessage ?? "the page reader failed");
+      if (r.stopReason === "error") throw replyFailure(r.errorMessage ?? "the page reader failed");
       if (r.stopReason === "aborted") throw new Error("The read was stopped.");
       if (pace) o.models.recordPace(call.userId, o.threadId, pace, TASK, call.pool);
       label = resolution.label;

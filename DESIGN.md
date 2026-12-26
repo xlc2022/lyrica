@@ -1588,8 +1588,8 @@ can move.
 1. At the first start, the host makes a key and a certificate, which it
    keeps in its data folder. `lyricad` has its own key in `self.db`.
 2. On the Models page, **Add model host** accepts a name and one or more
-   addresses (a LAN address, a tailnet name). The harness tries them in
-   sequence.
+   addresses (a LAN address, a tailnet name). The harness uses the
+   first that answers.
 3. The dashboard of the host shows a one-time **pairing code**, which is
    never logged. The code is approximately 16 characters long and expires
    after 10 minutes. The user pastes it into Lyrica.

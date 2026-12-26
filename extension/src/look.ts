@@ -5,7 +5,7 @@
 // thread's own CallContext, so a private or local-only thread's look stays local.
 import type { Api, Model } from "@earendil-works/pi-ai";
 import { resizeImage, type ExtensionAPI, type ExtensionContext, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { CloudModelForbidden, isRestricted, MAX_FRAMES, NoModel, type CallContext, type Models, type ThreadImages } from "@lyrica/core";
+import { CloudModelForbidden, isRestricted, MAX_FRAMES, NoModel, replyFailure, type CallContext, type Models, type ThreadImages } from "@lyrica/core";
 import { Type } from "typebox";
 import { timedReply } from "./context.ts";
 import { setToolsOff } from "./gate.ts";
@@ -106,7 +106,7 @@ async function askVision(o: Pick<LookTools, "models" | "call" | "threadId">, sys
       systemPrompt,
       messages: [{ role: "user", content, timestamp: Date.now() }],
     }, { signal }), model.contextWindow);
-    if (r.stopReason === "error") throw new Error(r.errorMessage ?? "the vision model failed");
+    if (r.stopReason === "error") throw replyFailure(r.errorMessage ?? "the vision model failed");
     if (r.stopReason === "aborted") throw new Error("The look was stopped.");
     if (pace) o.models.recordPace(call.userId, o.threadId, pace, "vision", call.pool);
     label = resolution.label;
