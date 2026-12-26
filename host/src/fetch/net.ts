@@ -22,11 +22,22 @@ export class DownloadError extends Error {
   }
 }
 
-/** A plain sentence for any error on the way to a server. */
+/** What a write to the models folder failed with, said as it is: no retry gets past these by itself. */
+const DISK: Record<string, string> = {
+  ENOSPC: "The model host's disk is full.",
+  EDQUOT: "The model host's disk is full.",
+  EROFS: "The models folder is read-only.",
+  EFBIG: "The models folder's drive can't hold a file this large.",
+  EACCES: "The host isn't allowed to write to the models folder.",
+  EIO: "The models folder's drive reported an error.",
+};
+
+/** A plain sentence for any error on the way to a server, or to the disk (507). */
 export function plainError(e: unknown): DownloadError {
   if (e instanceof DownloadError) return e;
   const code = (e as { code?: string })?.code ?? "";
-  if (code === "ENOSPC" || code === "EDQUOT") return new DownloadError("The model host's disk is full.", 507);
+  // A firewall can refuse a connection with EACCES too.
+  if (Object.hasOwn(DISK, code) && (e as { syscall?: string }).syscall !== "connect") return new DownloadError(DISK[code]!, 507);
   if (code === "ENOTFOUND" || code === "EAI_AGAIN") return new DownloadError("Couldn't find the server's address.", 503);
   if (code.startsWith("ERR_TLS") || code.includes("CERT")) return new DownloadError("The server's certificate isn't valid.", 503);
   return new DownloadError("Couldn't reach the server.", 503);

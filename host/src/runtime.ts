@@ -1,6 +1,7 @@
 // The text models and their routes: the OpenAI-compatible /v1, and the
 // management calls in API.md ("Status and control").
 import { Folders } from "./folders.ts";
+import { randomInt } from "node:crypto";
 import http, { type IncomingMessage, type ServerResponse } from "node:http";
 import type { RecordEntry } from "./downloads.ts";
 import { HostError, invalid, notFound, onlyFields, readJson, refused, sendJson } from "./http.ts";
@@ -156,6 +157,12 @@ export function withoutResume<B extends object>(body: B, model: TextModel): B {
   if (!model.engine || !("strata_resume" in body)) return body;
   const { strata_resume: _, ...rest } = body as B & { strata_resume?: unknown };
   return rest as B;
+}
+
+/** The body with a seed of its own for Strata when it names none: Strata gives every request without one the same seed (42), so a regenerated answer came out nearly the same. */
+export function withSeed<B extends object>(body: B, model: TextModel): B {
+  if (model.engine !== "strata" || (body as { seed?: unknown }).seed != null) return body;
+  return { ...body, seed: randomInt(1, 2 ** 31) };
 }
 
 /** Most images Strata takes in one request, a whole conversation's: it refuses the request over more. */
@@ -720,7 +727,7 @@ export class Runtime {
     }
     // A raw prompt is a reranker's alone: a chat model is only ever sent messages.
     const model = this.modelFor(body.model, path === "/v1/embeddings" ? "embedding" : path === "/v1/completions" ? "rerank" : "chat");
-    const mapped = withinImageLimit(withoutResume(withSampling(withEffort(body, model), model), model), model);
+    const mapped = withSeed(withinImageLimit(withoutResume(withSampling(withEffort(body, model), model), model), model), model);
     if (mapped !== body) raw = Buffer.from(JSON.stringify(mapped));
     // Checked now, but mapped once the model is loaded: llama.cpp knows a LoRA by its place among those it loaded with.
     if (body.loras !== undefined) withLoras(mapped, model);
@@ -893,7 +900,7 @@ export class Runtime {
     } catch {
       throw invalid("The body isn't valid JSON.");
     }
-    const body = withSampling(withEffort(rebuild(parsed), model), model);
+    const body = withSeed(withSampling(withEffort(rebuild(parsed), model), model), model);
     return { send: Buffer.from(JSON.stringify(body)), streaming: body.stream === true };
   }
 

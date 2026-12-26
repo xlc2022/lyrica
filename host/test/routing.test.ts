@@ -12,7 +12,7 @@ import { LlamaCpp, Vllm } from "../src/backends.ts";
 import { ggufBytes } from "../src/gguf.ts";
 import { familyParsers, scanTextModels, templateCapabilities } from "../src/library.ts";
 import { stdoutLog, type Logger } from "../src/log.ts";
-import { readRaw, Runtime, withEffort, withinImageLimit, withoutResume } from "../src/runtime.ts";
+import { readRaw, Runtime, withEffort, withinImageLimit, withoutResume, withSeed } from "../src/runtime.ts";
 import { HostError } from "../src/http.ts";
 import { Scheduler } from "../src/scheduler.ts";
 import { StateFile } from "../src/state.ts";
@@ -159,6 +159,26 @@ it("sends Strata the four newest images of a conversation, and says so in place 
   // More than four new ones in one message.
   const five = withinImageLimit({ messages: [{ role: "user", content: [1, 2, 3, 4, 5].map(image) }] }, strata);
   expect(five.messages[0]!.content).toEqual([left, image(2), image(3), image(4), image(5)]);
+});
+
+it("gives a Strata request without a seed one of its own", () => {
+  const strata = { engine: "strata" } as Parameters<typeof withSeed>[1];
+  const seed = () => (withSeed({ model: "m" }, strata) as { seed?: number }).seed;
+  expect(seed()).toBeGreaterThan(0);
+  expect(seed()).not.toBe(seed());
+  const own = { seed: 7 };
+  expect(withSeed(own, strata)).toBe(own);
+});
+
+it("lists a split model only with all its own parts, beside another whose name starts the same", () => {
+  const dir = mkdtempSync(join(tmpdir(), "lyrica-models-"));
+  const gguf = ggufBytes({ "general.architecture": "llama", "tokenizer.ggml.model": "gpt2" });
+  const add = (name: string) => writeFileSync(join(dir, name), gguf);
+  for (const n of [1, 2]) add(`M-Q6_K_L-0000${n}-of-00002.gguf`);
+  add("M-Q6_K-00001-of-00003.gguf");
+  expect(scanTextModels(dir).map((m) => m.id)).toEqual(["M-Q6_K_L-00001-of-00002.gguf"]);
+  for (const n of [2, 3]) add(`M-Q6_K-0000${n}-of-00003.gguf`);
+  expect(scanTextModels(dir).map((m) => [m.id, m.size])).toEqual([["M-Q6_K-00001-of-00003.gguf", 3 * gguf.length], ["M-Q6_K_L-00001-of-00002.gguf", 2 * gguf.length]]);
 });
 
 it("gives Maya's own Mistral 5 Nano files to Maya with vision, MTP and the refusal direction, and others to llama.cpp", () => {

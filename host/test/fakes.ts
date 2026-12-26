@@ -231,6 +231,8 @@ export async function fakeHub(opts: { lie?: boolean; redirectTo?: string; gated?
   };
   const base: Record<string, Buffer> = opts.base ? { "config.json": Buffer.from(opts.base.config), "README.md": Buffer.from(opts.base.readme) } : {};
   const seen: string[] = [];
+  // The ETag its files carry, when set.
+  const hub: { etag?: string | undefined } = {};
   const server = https.createServer({ key: id.key, cert: id.cert }, (req, res) => {
     seen.push(req.headers.authorization ?? "");
     const url = new URL(req.url!, "https://localhost");
@@ -277,9 +279,12 @@ export async function fakeHub(opts: { lie?: boolean; redirectTo?: string; gated?
       return void res.end(Buffer.concat([body, Buffer.alloc(5000, 1)]));
     }
     if (opts.down) return void res.writeHead(503).end();
-    const range = req.headers.range?.match(/^bytes=(\d+)-$/);
+    const asked = req.headers["if-range"];
+    const range = asked === undefined || asked === hub.etag ? req.headers.range?.match(/^bytes=(\d+)-$/) : null;
     const from = range ? Number(range[1]) : 0;
     if (range && from >= body.length) return void res.writeHead(416).end();
+    if (hub.etag) res.setHeader("etag", hub.etag);
+    if (range) res.setHeader("content-range", `bytes ${from}-${body.length - 1}/${body.length}`);
     if (drops > 0 && body.length - from > 100_000) {
       drops--;
       res.writeHead(range ? 206 : 200, { "content-length": body.length - from });
@@ -303,7 +308,7 @@ export async function fakeHub(opts: { lie?: boolean; redirectTo?: string; gated?
   });
   await new Promise<void>((r) => server.listen(0, r));
   const close = () => new Promise<void>((r) => { server.closeAllConnections(); server.close(() => r()); });
-  return { base: `https://localhost:${(server.address() as AddressInfo).port}`, files, seen, ca: id.cert, close };
+  return Object.assign(hub, { base: `https://localhost:${(server.address() as AddressInfo).port}`, files, seen, ca: id.cert, close });
 }
 
 
@@ -330,7 +335,7 @@ export const MP4 = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from("fty
  * that sends one PNG per batch item and then "executing" with node null.
  * `pieces`: a clip comes in two messages, as the save node sends a long one.
  */
-export async function fakeComfy(o: { hang?: boolean; slow?: number; hold?: () => Promise<void>; pieces?: boolean; objectInfo?: Record<string, unknown>; refuse?: (prompt: Record<string, unknown>) => object } = {}) {
+export async function fakeComfy(o: { hang?: boolean; slow?: number; hold?: () => Promise<void>; pieces?: boolean; port?: number; objectInfo?: Record<string, unknown>; refuse?: (prompt: Record<string, unknown>) => object } = {}) {
   const { createHash } = await import("node:crypto");
   const seen = { uploads: [] as string[], uploadBodies: [] as Buffer[], prompts: [] as any[], historyCleared: 0, freed: 0, interrupted: [] as string[], deleted: [] as string[], ids: [] as string[] };
   const sockets = new Map<string, import("node:net").Socket>();
@@ -417,7 +422,7 @@ export async function fakeComfy(o: { hang?: boolean; slow?: number; hold?: () =>
     sockets.set(new URL(req.url!, "http://x").searchParams.get("clientId")!, socket as import("node:net").Socket);
     socket.on("error", () => {});
   });
-  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  await new Promise<void>((r) => server.listen(o.port ?? 0, "127.0.0.1", r));
   const close = () => new Promise<void>((r) => { for (const s of sockets.values()) s.destroy(); server.closeAllConnections(); server.close(() => r()); });
   return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen, close };
 }

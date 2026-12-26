@@ -345,6 +345,30 @@ describe("downloads", () => {
   });
 });
 
+describe("a link's file replaced while it downloads", () => {
+  // The same size with other headers, another size, and a server that names no version at all but its size.
+  for (const [what, before, after] of [["a new ETag", '"a"', '"b"'], ["a new weak ETag", 'W/"a"', 'W/"b"'], ["only its size", undefined, undefined]] as const) {
+    it(`starts over by ${what}, on a retry and when asked again`, async () => {
+      for (const retries of [[10], []]) {
+        const hub = await fakeHub({ drops: 1 });
+        const { d, models } = setup(hub, undefined, retries);
+        hub.etag = before;
+        const ask = () => d.request({ source: "url", url: `${hub.base}/org/repo/resolve/abc123/model-Q4_K_M.gguf` });
+        const [x] = await ask();
+        await expect.poll(() => d.get(x!.id)!.received, { interval: 1 }).toBeGreaterThan(0);
+        const now = Buffer.concat([Buffer.from("GGUF"), Buffer.alloc(before ? 299_996 : 250_000, 9)]);
+        hub.files["model-Q4_K_M.gguf"] = now;
+        hub.etag = after;
+        await settle(d);
+        if (!retries.length) await ask();
+        await settle(d);
+        expect(d.list()[0]).toMatchObject({ state: "done", size: now.length });
+        expect(readFileSync(join(models, "lyrica/url/localhost/model-Q4_K_M.gguf")).equals(now)).toBe(true);
+      }
+    });
+  }
+});
+
 describe("tokens and sizes", () => {
   it("refuses a link whose file name another link's model already has, unless its checksum says it's the same file", async () => {
     const hub = await fakeHub();

@@ -118,7 +118,7 @@ export class Koharu implements Backend {
       if (res.ok) return;
       const answer: any = await res.json().catch(() => null);
       // Its messages are about the device and the models, never a picture's text.
-      if (res.status !== 503 || attempt === 1) throw unavailable(typeof answer?.error === "string" ? answer.error : undefined);
+      if (res.status !== 503 || attempt === 1) throw unavailable(typeof answer?.error?.message === "string" ? answer.error.message : undefined);
       await new Promise((r) => setTimeout(r, 1_000));
     }
   }
