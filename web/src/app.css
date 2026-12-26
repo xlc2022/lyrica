@@ -1746,6 +1746,10 @@ button.source { font: inherit; font-size: 13px; text-align: left; cursor: pointe
 .react-anchor .quick button.more { color: var(--muted); }
 .react-anchor .full { position: absolute; z-index: 12; top: calc(100% + 4px); left: 0; width: min(352px, calc(100vw - 32px)); background: var(--panel); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 8px 30px rgb(0 0 0 / 0.18); overflow: hidden; text-transform: none; letter-spacing: normal; font-weight: 400; }
 .react-anchor .full .picker-wait { padding: 12px; }
+/* In place of a part that failed: what is wrong, and Reload. */
+.failed { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.failed .error { margin: 0; }
+.react-anchor .full .failed { padding: 12px; }
 emoji-picker { width: 100%; height: min(400px, 60vh); --background: var(--panel); --border-color: var(--line); --input-border-color: var(--line); --input-font-color: var(--fg); --input-placeholder-color: var(--muted); --input-border-radius: 8px; --indicator-color: var(--accent); --outline-color: var(--accent); --button-hover-background: var(--tool); --button-active-background: var(--user-block); --category-font-color: var(--muted); --category-font-size: 11px; --num-columns: 8; --emoji-size: 1.3rem; --emoji-padding: 0.4rem; --skintone-border-radius: 8px; font-family: inherit; }
 @media (max-width: 700px) {
   /* The quick row hangs from the message's left edge, not the button's, so it never leaves the screen (both sides of a chat). */
