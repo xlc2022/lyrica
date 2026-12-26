@@ -428,7 +428,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   is never logged.
 - **Search** (`GET …/search?q=&pool=&limit=&before=`, `daemon/src/search.ts`)
   finds the user's messages and the agent's replies holding every word of `q`
-  (at least 2 characters), each as a word or a word's start, from the
+  (at least 2 characters), each as a word or a word's start (in Chinese,
+  Japanese, Korean, Thai and other scripts without spaces, anywhere), from the
   search index recall keeps (`PoolStore.searchMessages`), through the
   owner view. It covers what the thread list shows: the pools the saved
   display turns on, hidden threads only with `showHidden`, web threads but

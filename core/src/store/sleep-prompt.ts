@@ -10,7 +10,7 @@ import { MEMORY_CAPS } from "./caps.ts";
  * opens a private database, so the private pool's sleep drops these.
  */
 export function dreamsOnDeleted(view: PoolView): string[] {
-  return [...new Set(view.reads.flatMap((r) => view.own.dreamReads(`${r.pool}/`).filter((d) => !r.holds(d.id.slice(r.pool.length + 1))).map((d) => d.journal)))];
+  return [...new Set(view.reads.flatMap((r) => view.own.dreamReads(`${r.pool}/`).filter((d) => r.wasDeleted(d.id.slice(r.pool.length + 1))).map((d) => d.journal)))];
 }
 
 export const emptySleepMaterial = (): SleepMaterial => ({ threads: [], edited: [], changed: [] });

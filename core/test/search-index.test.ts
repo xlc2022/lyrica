@@ -56,6 +56,29 @@ describe("search indexes", () => {
     view.close();
   });
 
+  it("finds a word inside a clause of a script written without spaces, and accents typed apart", async () => {
+    const { view } = await setup();
+    const own = view.own;
+    const thread = own.createThread({ interface: "cli" }).id;
+    const texts = ["我昨天在上海买了一只黑色的猫。", "東京でラーメンを食べました", "เมื่อวานฉันกินข้าวผัด", "고양이가 자고 있다", "Meine iPhone手机 is new", "my re\u0301sume\u0301 is ready", "nothing about any of it"];
+    texts.forEach((t, i) => own.appendEntry(thread, msg(`m${i}`, t)));
+    const line = lineOn(own, "旅行", "明年去京都看樱花", { thread });
+    const said = (q: string) => own.searchMessages(q, { limit: 9 }).map((h) => texts.indexOf(h.text));
+    const recalled = (q: string) => own.search(q, { kinds: ["entry"], limit: 9 }).map((h) => Number(h.id.split("#")[1]) - 1);
+    for (const [q, i] of [["上海", 0], ["猫", 0], ["ラーメン", 1], ["ข้าว", 2], ["고양이", 3], ["手机", 4], ["iphone", 4], ["re\u0301sume\u0301", 5], ["résumé", 5]] as const) {
+      expect([q, said(q)]).toEqual([q, [i]]);
+      expect([q, recalled(q)]).toEqual([q, [i]]);
+    }
+    // A question finds what it is about, by its words and not by its particles.
+    expect(recalled("我的猫是什么颜色？")).toEqual([0]);
+    expect(own.search("京都什么时候去？", { kinds: ["line"] }).map((h) => h.id)).toEqual([line]);
+    // Not two characters that only happen to be in the same message.
+    expect(said("海天")).toEqual([]);
+    // An Embeddings model reads the line as it was written.
+    expect(own.unembedded("m", 99).find((r) => r.id === line)?.text).toBe("旅行: 明年去京都看樱花");
+    view.close();
+  });
+
   it("finds a line however many messages match the words better", async () => {
     const { view } = await setup();
     const own = view.own;

@@ -199,10 +199,11 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
     return text ? [{ id: prefix + ABOUT_USER, text }] : [];
   });
   // What the prompt already holds whole: recall never spends a place on it.
-  const supplied = new Set(outside.filter(({ prefix }) => shown(prefix + ABOUT_USER)).flatMap(({ prefix, store }) => (store.get(ABOUT_USER)?.lines ?? []).map((l) => prefix + l.id)));
+  const aboutLines = outside.filter(({ prefix }) => shown(prefix + ABOUT_USER)).flatMap(({ prefix, store }) => (store.get(ABOUT_USER)?.lines ?? []).map((l) => prefix + l.id));
+  const supplied = new Set(aboutLines);
   if (mainPage) for (const l of own.get(mainPage)?.lines ?? []) supplied.add(l.id);
   const recalled = ctx.recall && prompt.trim() ? await recallSections(view, at, prompt, ctx, supplied) : undefined;
-  ctx.reached?.([...(recalled?.shown ? [...recalled.shown.lines, ...recalled.shown.context] : []), ...about.map((p) => p.id)]);
+  ctx.reached?.([...(recalled?.shown ? [...recalled.shown.lines, ...recalled.shown.context] : []), ...about.map((p) => p.id), ...aboutLines.filter(shown)]);
   // Only until it has answered: an aborted, empty reply doesn't count.
   const item = own.hasReply(ctx.threadId) ? undefined : own.itemForThread(ctx.threadId);
   return {
@@ -404,20 +405,25 @@ function authorLabel(author: string | undefined, user: MemoryContext["user"]): s
 /**
  * A memory or a stretch of a past thread, as `read_memory` shows it, with the ID it was found under (`general/…` when
  * the thread's own pool didn't hold the bare ID); no ID when nothing was found, or it is outside the thread's scope.
+ * `lines`: every line it shows, for `reached`: a page's, or those around a line.
  */
-export function readMemory(view: PoolView, asked: string, ctx: Pick<MemoryContext, "threadId" | "user" | "hide" | "scope">, page?: "back" | "on"): { id?: string; text: string } {
+export function readMemory(view: PoolView, asked: string, ctx: Pick<MemoryContext, "threadId" | "user" | "hide" | "scope">, page?: "back" | "on"): { id?: string; text: string; lines?: string[] } {
   const at = scopeFor(view, ctx);
   const { id, found } = readAnywhere(at, asked.trim(), ctx.threadId, page);
-  const text = found && !ctx.hide?.(id) ? shown(at, id, found, ctx) : undefined;
-  return text ? { id, text } : { text: `Nothing found for ${asked}.` };
+  const lines: string[] = [];
+  const text = found && !ctx.hide?.(id) ? shown(at, id, found, ctx, lines) : undefined;
+  return text ? { id, text, ...(lines.length ? { lines } : {}) } : { text: `Nothing found for ${asked}.` };
 }
 
-function shown(at: Scope, id: string, found: NonNullable<ReturnType<typeof readView>>, ctx: Pick<MemoryContext, "user" | "hide">): string | undefined {
+function shown(at: Scope, id: string, found: NonNullable<ReturnType<typeof readView>>, ctx: Pick<MemoryContext, "user" | "hide">, lines: string[]): string | undefined {
   // What is read from another pool keeps its prefix, so an ID copied from it opens again.
   const prefix = /^(?:general|private)\//.exec(id)?.[0] ?? "";
   if (found.entries) return found.entries.filter((e) => !ctx.hide?.(prefix + e.id)).map((e) => formatEntry({ ...e, id: prefix + e.id })).join("\n\n") || undefined;
   const item = found.item as Item;
-  const line = (l: { id: string; text: string; author: string }) => `- [${prefix}${l.id}]${authorLabel(l.author, ctx.user) ? ` (${authorLabel(l.author, ctx.user)})` : ""} ${l.text}`;
+  const line = (l: { id: string; text: string; author: string }) => {
+    lines.push(prefix + l.id);
+    return `- [${prefix}${l.id}]${authorLabel(l.author, ctx.user) ? ` (${authorLabel(l.author, ctx.user)})` : ""} ${l.text}`;
+  };
   if (item.kind === "page") {
     const head = ["page", item.title, item.summary, `updated ${item.updatedAt.slice(0, 10)}`].filter(Boolean).join(", ");
     return [`[${id}] (${head})`, ...(item.lines ?? []).filter((l) => !ctx.hide?.(prefix + l.id)).map(line)].join("\n");
