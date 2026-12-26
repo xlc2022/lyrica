@@ -1,0 +1,15 @@
+{
+  "$schema": "../companion.schema.json",
+  "family": "Muse-Glimmer-1.5-30B",
+  "notes": "The DFlash-2 drafter from ISTA-DASLab's repository at the revision strata-v100 pins. A larger file replaced it there on 2026-12-23; only this one has run on Strata's V100 build.",
+  "repo": "ISTA-DASLab/Muse-Glimmer-1.5-30B-GSQ-RCO-GGUF",
+  "revision": "d332e319c585a31e6fc90b5631b93f625c5537e7",
+  "files": [
+    {
+      "path": "dflash-Muse-Glimmer-1.5-30B-Q4_K.gguf",
+      "size": 1645665280,
+      "sha256": "c3e5501f312c505bd77debe4094e45a192aa7b06ec0d7e3a7a3ce0492b15d076",
+      "use": "draft"
+    }
+  ]
+}

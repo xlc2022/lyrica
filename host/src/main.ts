@@ -81,6 +81,14 @@ const sdcpp = env.SDCPP_URL
 const whispercpp = env.WHISPER_URL ? new WhisperCpp(env.WHISPER_URL, { serving, status: env.WHISPER_STATUS || "/whisper-status/whisper.json", models: modelAt }) : null;
 const cmpGpus = new Set(nvidiaGpus.filter((g) => isCmp(g.pciId)).map((g) => g.index));
 const computeCaps = vendor === "nvidia" ? await nvidiaComputeCaps() : new Map<number, number>();
+// nvidia-smi can fail while the machine starts: ask again until it answers, so a V100 isn't taken for a card Strata can't use.
+if (vendor === "nvidia" && !computeCaps.size) {
+  const again = setInterval(async () => {
+    for (const [index, cap] of await nvidiaComputeCaps()) computeCaps.set(index, cap);
+    if (computeCaps.size) clearInterval(again);
+  }, 60_000);
+  again.unref();
+}
 // The oldest compute capability each server's image has kernels for. llama.cpp's CUDA 12.8 image builds
 // 5.0 and up (its ggml-cuda CMakeLists; on a CMP, install.sh builds it for this host's cards). vLLM v0.32.0
 // builds 7.5 and up (torch_cuda_arch_list), as does ComfyUI's CUDA 13.0 PyTorch, CUDA 13 having dropped
@@ -112,6 +120,8 @@ const scheduler = new Scheduler({
     // DeepSeek V4.1 Flash's GGUFs, on the engine maya (compose.maya.yaml). A first start builds the
     // model's pack (about a minute) and reads its experts into the GPUs and RAM, so it gets an hour.
     ...(engines.has("maya") ? { maya: new Vllm({ url: env.MAYA_URL || "http://maya:{port}", serving, models: modelAt, engine: "maya", loadTimeoutMs: 60 * 60_000 }) } : {}),
+    // Muse Glimmer on a V100-class card (compose.strata.yaml).
+    ...(engines.has("strata") ? { strata: new Vllm({ url: env.STRATA_URL || "http://strata:{port}", serving, models: modelAt, engine: "strata" }) } : {}),
     ...(sdcpp || engines.has("comfyui") ? { comfyui: sdcpp ?? comfy } : {}),
     // Qwen3-TTS voices: their own server, on NVIDIA GPUs only (compose.nvidia.yaml).
     speech: new Speech({ ...(engines.has("kokoro") ? { url: env.SPEECH_URL || "http://speech:8000" } : {}), ...(engines.has("qwen-tts") ? { qwenUrl: env.SPEECH_QWEN_URL || "http://speech-qwen:8000" } : {}), models: modelAt }),

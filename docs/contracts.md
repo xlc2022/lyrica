@@ -750,6 +750,9 @@ class Models {                                              // new Models(keyrin
   load. A missing, invalid or smaller window fails the load with
   `model_unavailable`. The model list reports the verified budget until
   the next load, including after a settings change.
+- **Strata.** A host with it marks the Muse Glimmer GGUFs it serves
+  `engine: "strata"`. They take one request at a time. The host verifies the
+  context as for Maya.
 - **Maya companions.** The host reports `capabilities.vision` for an
   enabled tower, `capabilities.dspark` for the drafter and
   `capabilities.ablate` for a matching refusal direction. The latter

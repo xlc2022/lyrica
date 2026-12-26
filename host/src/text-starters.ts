@@ -25,7 +25,7 @@ export interface TextStarter {
   server: StarterServer;
   /** It sees images: a projector file or Maya's vision companion says so, or the file does (a safetensors model with its vision tower). */
   vision: boolean;
-  /** Served by Maya in llama.cpp's place: listed only on a host with it (the engine `maya`), and fits across its GPUs. */
+  /** Served by Maya or Strata in llama.cpp's place: listed only on a host with that engine. Maya fits across the GPUs; Strata uses one V100-class GPU. */
   engine?: Engine;
   /** Listed only on a host with this maker's GPUs: the image its server runs from differs by maker. */
   vendor?: "nvidia";
@@ -33,7 +33,7 @@ export interface TextStarter {
   revision: string;
   /** Its own files' paths in the repository. */
   files: string[];
-  /** Files from its companions (Maya's, or a vLLM model's draft), each from its own pinned repository. */
+  /** Files from its companions (Maya's, a vLLM model's draft, or Strata's draft and projector), each from its own pinned repository. */
   companions: { repo: string; revision: string; files: string[] }[];
   /** Exact companion paths in the models folder, independent of serving overrides. */
   projector?: { path: string; size: number };
@@ -49,13 +49,15 @@ export interface TextStarter {
 const GiB = 2 ** 30;
 
 function pinnedCompanions(s: TextStarterFile) {
-  if (s.engine) return {};
+  if (s.engine === "maya") return {};
   const prefix = `lyrica/huggingface/${s.repo}/`;
-  const projector = s.files.find((f) => f.path.includes("mmproj"));
+  const own = s.files.find((f) => f.path.includes("mmproj"));
+  const eyes = own ? undefined : s.companions.flatMap((c) => c.files.map((f) => ({ ...f, repo: c.repo }))).find((f) => f.use === "vision");
+  const projector = own ? { path: prefix + own.path, size: own.size } : eyes && { path: `lyrica/huggingface/${eyes.repo}/${eyes.path}`, size: eyes.size };
   const file = s.files.find((f) => DRAFT_FILE.test(basename(f.path)));
   const assistant = s.companions.find((c) => c.files.some((f) => f.use === "draft"));
   return {
-    ...(projector ? { projector: { path: prefix + projector.path, size: projector.size } } : {}),
+    ...(projector ? { projector } : {}),
     ...(file ? { draft: { path: prefix + file.path, size: file.size } }
       // llama.cpp loads the draft's one file, vLLM its folder.
       : assistant && s.server === "llamacpp" ? { draft: { path: `lyrica/huggingface/${assistant.repo}/${assistant.files[0]!.path}`, size: assistant.files[0]!.size } }
@@ -101,14 +103,16 @@ export function withStarterSampling(m: TextModel): TextModel {
 export interface StarterHost {
   servers: string[];
   cpuServers: string[];
-  /** Maya, where it's installed. */
+  /** Maya and Strata, where they're installed. */
   engines?: string[];
   /** The engines installed here (engines.ts); not given, the servers decide. */
   installed?: string[];
   /** The engines that aren't, and can be installed from Lyrica or the dashboard: their starters are listed too. */
   installable?: string[];
   backend?: string | null;
-  gpus: { vendor?: string; vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
+  /** The GPUs Strata can use, by index. */
+  strataGpus?: number[];
+  gpus: { index?: number; vendor?: string; vram: { total: number }; settings: { servers: string[]; keepFree: number; excluded: boolean } }[];
   systemRam?: { allowance: number } | null;
   machine?: { memory: number } | null;
 }
@@ -151,11 +155,11 @@ export function listStarters(host: StarterHost, models: Pick<TextModel, "id" | "
     return host.installed && !host.installed.includes(id) && host.installable?.includes(id) ? id : undefined;
   };
   // A GPU's settings name only the servers here, so a missing engine's could be on any GPU in use.
-  const rooms = (server: StarterServer, absent: boolean) => host.gpus
-    .filter((g) => !g.settings.excluded && (absent || g.settings.servers.includes(server === "whispercpp" ? "speech" : server)))
+  const rooms = (server: StarterServer, absent: boolean, only?: number[]) => host.gpus
+    .filter((g) => (!only || only.includes(g.index!)) && !g.settings.excluded && (absent || g.settings.servers.includes(server === "whispercpp" ? "speech" : server)))
     .map((g) => g.vram.total - g.settings.keepFree);
-  // llama.cpp (Maya too) takes the GPUs together; the others one GPU.
-  const room = (s: TextStarter) => s.server === "llamacpp" ? rooms(s.server, false).reduce((a, b) => a + b, 0) : Math.max(0, ...rooms(s.server, !!lacks(s)));
+  // llama.cpp (Maya too) takes the GPUs together; the others one GPU, which for Strata is a V100-class one.
+  const room = (s: TextStarter) => s.server === "llamacpp" && s.engine !== "strata" ? rooms(s.server, false).reduce((a, b) => a + b, 0) : Math.max(0, ...rooms(s.server, !!lacks(s), s.engine === "strata" ? host.strataGpus ?? [] : undefined));
   const ram = host.systemRam?.allowance ?? 0;
   const serves = (s: TextStarter) => (!s.vendor || host.gpus.some((g) => g.vendor === s.vendor))
     && (!!lacks(s) || ((!s.engine || (host.engines ?? []).includes(s.engine))

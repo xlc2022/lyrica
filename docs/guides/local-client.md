@@ -141,7 +141,7 @@ the encrypted store.
 chat, locking Lyrica Local or quitting sends a cleanup request to each
 paired host. The request covers work from this client since its previous
 request, including other chats. Models stay loaded. When you choose
-a Maya model, or a vLLM model on a host that is not updated, the chat
+a Maya or Strata model, or a vLLM model on a host that is not updated, the chat
 header and **Settings → Models** show a reminder.
 
 | Service | What happens on a compatible host |
@@ -149,6 +149,7 @@ header and **Settings → Models** show a reminder.
 | llama.cpp | The host asks to clear every prompt slot of each model the client used. Busy slots clear after the current request finishes. Copies in the RAM prompt cache can remain until new prompts replace them or the model unloads. |
 | vLLM | The host asks to clear all prompts of each chat model the client used, in GPU memory and in system RAM. A busy model clears at the first moment when no request is running. |
 | Maya | The host cannot clear the prefix cache on request. It can retain chat text until the model unloads. |
+| Strata | The host cannot clear the last conversation on request. It stays until another conversation replaces it or the model unloads. |
 | Headless Koharu | The host asks the translation server to discard this client's scans. |
 
 The host keeps usage totals and the pairing record. Offline or older

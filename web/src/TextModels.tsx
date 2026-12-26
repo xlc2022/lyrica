@@ -643,8 +643,12 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
   const served = (() => { const h = ctx.models.page && hostOf(ctx.models.page, copy.endpointId); return !!h && "status" in h && h.status.apiAccess?.model === copy.rawName; })();
   // Maya chooses its own companions for DeepSeek and GLM.
   const maya = sv?.engine === "maya";
-  const llama = /\.gguf$/i.test(copy.rawName) && !maya;
-  const server = maya ? "Maya" : llama ? "llama.cpp" : "vLLM";
+  // Strata runs one conversation on one GPU, so it takes fewer of llama.cpp's settings.
+  const strata = sv?.engine === "strata";
+  // On unless turned off, but for Strata where only the processor could read the pictures.
+  const visionDefault = !strata || sv?.visionDefault === true;
+  const llama = /\.gguf$/i.test(copy.rawName) && !maya && !strata;
+  const server = maya ? "Maya" : strata ? "Strata" : llama ? "llama.cpp" : "vLLM";
   const set = (k: string, v: unknown) => { setAbove(false); setDraft((d) => { const n = { ...d }; if (v === undefined) delete n[k]; else n[k] = v; return n; }); };
   const num = (k: string) => (typeof draft?.[k] === "number" ? String(draft[k]) : "");
   const setNum = (k: string, text: string) => set(k, text.trim() === "" ? undefined : Number(text));
@@ -659,7 +663,8 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
   const place = (next: Placement) => set("placement", next.mode === "auto" && !sv?.settings.placement ? undefined : next);
   const choose = (index: number, on: boolean) => {
     if (placement.mode !== "gpus") return;
-    const list = on ? [...placement.gpus, index].sort((a, b) => a - b) : placement.gpus.filter((g) => g !== index);
+    // Strata runs a model on one GPU.
+    const list = on ? strata ? [index] : [...placement.gpus, index].sort((a, b) => a - b) : placement.gpus.filter((g) => g !== index);
     const { split: _, parallel: __, ...rest } = placement;
     setSplitText(undefined);
     place(list.length > 1 ? { ...rest, gpus: list, ...(placement.parallel ? { parallel: placement.parallel } : {}) } : { ...rest, gpus: list });
@@ -697,7 +702,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
   };
   const clampFactor = () => { if (stretch) set("stretch", { ...stretch, factor: Math.min(MAX_STRETCH, Math.max(1, llama ? Math.round(stretch.factor) : stretch.factor)) }); };
   // A Q8_0 or Q4_0 KV cache needs Flash attention on (host/API.md), so choosing one turns it on.
-  const kvCache = (v: string) => { set("kvCacheType", v); if (v !== "f16") set("flashAttention", "on"); };
+  const kvCache = (v: string) => { set("kvCacheType", v); if (llama && v !== "f16") set("flashAttention", "on"); };
   const memorySet = MEMORY_KEYS.some((k) => draft?.[k] !== undefined);
   const resetMemory = () => { setAbove(false); setDraft((d) => Object.fromEntries(Object.entries(d ?? {}).filter(([k]) => !MEMORY_KEYS.includes(k)))); };
   const servingChanged = !!draft && !!sv && canon(draft) !== canon(sv.settings);
@@ -782,7 +787,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
       </div>
       {placement.mode === "gpus" && (
         <div className="gpu-pick">
-          {gpus.map((g) => (
+          {gpus.filter((g) => !sv.gpus || sv.gpus.includes(g.index) || chosen.includes(g.index)).map((g) => (
             <label key={g.index} className="check">
               <input type="checkbox" checked={chosen.includes(g.index)} onChange={(e) => choose(g.index, e.target.checked)} />
               <span>GPU <span className="num">{g.index}</span> · {g.name} · <span className="num">{Math.round(g.vram.total / 2 ** 30)}</span> GB</span>
@@ -790,7 +795,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
           ))}
         </div>
       )}
-      {chosen.length > 1 && !maya && (llama ? (
+      {chosen.length > 1 && !maya && !strata && (llama ? (
         <SRow label="Split ratio"><input type="text" className="mono" aria-label="Split ratio" placeholder="even" value={splitShown} onChange={(e) => setSplit(e.target.value)} /></SRow>
       ) : (
         <SRow label="Parallelism">
@@ -800,7 +805,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
           </select>
         </SRow>
       ))}
-      {!llama && !maya && (
+      {!llama && !maya && !strata && (
         <SRow label="Memory share" unit="%">
           <input type="number" min={5} max={95} step={5} aria-label="Memory share" value={typeof draft.memoryShare === "number" ? String(Math.round(draft.memoryShare * 100)) : ""}
             onChange={(e) => set("memoryShare", e.target.value.trim() === "" ? undefined : Number(e.target.value) / 100)}
@@ -834,7 +839,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
           onChange={(e) => setNum("contextLength", e.target.value)} onBlur={() => clamp("contextLength", 512, maxContext ?? Infinity)} />
       </SRow>
       {maya && (maxContext ?? 0) > 262144 && <p className="cap">Leave blank to fit at least 256K tokens when the model loads.</p>}
-      {!maya && <>
+      {!maya && !strata && <>
       <SRow label="Stretch" title={`${TIPS.stretch}${rec?.factor ? ` The model's card suggests ${rec.factor}×.` : ""}`}
         word={stretch ? "yours" : undefined} unit="×">
         <input type="number" min={1} max={MAX_STRETCH} step={llama ? 1 : 0.5} aria-label="Stretch" disabled={!base}
@@ -847,13 +852,13 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
         </SRow>
       )}
       </>}
-      {llama && <>
+      {(llama || strata) && <>
         <SRow label="KV cache">
           <select aria-label="KV cache" value={typeof draft.kvCacheType === "string" ? draft.kvCacheType : "f16"} onChange={(e) => kvCache(e.target.value)}>
-            <option value="f16">F16</option><option value="q8_0">Q8_0</option><option value="q4_0">Q4_0</option>
+            <option value="f16">F16</option><option value="q8_0">Q8_0</option>{strata ? <option value="q4_1">Q4_1</option> : <option value="q4_0">Q4_0</option>}
           </select>
         </SRow>
-        {(!!allowance || typeof draft.systemRam === "number") && (
+        {llama && (!!allowance || typeof draft.systemRam === "number") && (
           <div className="srow">
             <label className="check" title={RAM_TIP}>
               <input type="checkbox" checked={typeof draft.systemRam === "number"} onChange={(e) => set("systemRam", e.target.checked ? Math.max(GB, Math.floor(allowance / GB) * GB) : undefined)} /> System RAM<span className="sr-only">. {RAM_TIP}</span>
@@ -868,7 +873,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
             )}
           </div>
         )}
-        {!!sv.layerTableBytes && (
+        {llama && !!sv.layerTableBytes && (
           <SRow label="Embedding table" title={`${TIPS.tableDisk}${allowance || draft.layerTable === "ram" ? ` RAM loads it whole, ${gb(sv.layerTableBytes)} GB of the host's allowance.` : ""} ${TIPS.tableGpu}`}>
             <select aria-label="Embedding table" value={draft.layerTable === "ram" || draft.layerTable === "gpu" ? draft.layerTable : "disk"} onChange={(e) => set("layerTable", e.target.value === "disk" ? undefined : e.target.value)}>
               <option value="disk">Disk</option>
@@ -877,7 +882,7 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
             </select>
           </SRow>
         )}
-        <label className="check"><input type="checkbox" checked={(draft.flashAttention ?? "on") === "on"} disabled={draft.kvCacheType === "q8_0" || draft.kvCacheType === "q4_0"} onChange={(e) => set("flashAttention", e.target.checked ? "on" : "off")} /> Flash attention</label>
+        {llama && <label className="check"><input type="checkbox" checked={(draft.flashAttention ?? "on") === "on"} disabled={draft.kvCacheType === "q8_0" || draft.kvCacheType === "q4_0"} onChange={(e) => set("flashAttention", e.target.checked ? "on" : "off")} /> Flash attention</label>}
         {!!sv.projectors?.length && (
           <SRow label="Projector" title={PROJECTOR_TIP} word={typeof draft.mmproj === "string" ? "yours" : undefined}>
             <select aria-label="Projector" title={typeof draft.mmproj === "string" ? draft.mmproj : sv.matchedProjector ?? undefined}
@@ -887,10 +892,10 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
             </select>
           </SRow>
         )}
-        {sv.adapters && <LorasRow sv={sv} value={Array.isArray(draft.loras) ? draft.loras as Lora[] : []} onChange={(v) => set("loras", v.length ? v : undefined)} />}
+        {llama && sv.adapters && <LorasRow sv={sv} value={Array.isArray(draft.loras) ? draft.loras as Lora[] : []} onChange={(v) => set("loras", v.length ? v : undefined)} />}
         {sv.extras?.vision && (
           <label className="check" title={VISION_TIP}>
-            <input type="checkbox" checked={draft.vision !== false} onChange={(e) => set("vision", e.target.checked ? undefined : false)} /> Vision<span className="sr-only">. {VISION_TIP}</span>
+            <input type="checkbox" checked={(draft.vision as boolean | undefined) ?? visionDefault} onChange={(e) => set("vision", e.target.checked === visionDefault ? undefined : e.target.checked)} /> Vision<span className="sr-only">. {VISION_TIP}</span>
           </label>
         )}
       </>}
@@ -908,10 +913,10 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
         <input type="checkbox" checked={draft.vision !== false} onChange={(e) => set("vision", e.target.checked ? undefined : false)} /> Vision
       </label>}
     </fieldset>
-    {llama && sv.origin && serveOwn && (!sv.extras?.vision || !sv.extras.mtp) && (
+    {(llama || strata) && sv.origin && serveOwn && (!sv.extras?.vision || !sv.extras.mtp) && (
       <MissingCompanions userId={userId} hostId={copy.endpointId} model={copy.rawName} origin={sv.origin} lacks={{ vision: !sv.extras?.vision, mtp: !sv.extras?.mtp }} onStarted={onStarted} />
     )}
-    <fieldset className="sgroup" disabled={busy || !serveOwn}>
+    {!strata && <fieldset className="sgroup" disabled={busy || !serveOwn}>
       <legend className="eyebrow">Throughput</legend>
       {maya && sv.extras?.mtp === "built-in" && (
         <SRow label="MTP drafting" title="Automatic follows Maya’s default for this GPU setup. On requires Parallel set to 1.">
@@ -954,8 +959,8 @@ function CopyDrawer({ ctx, entry, copy, onClose, onStarted, onSaved }: { ctx: MC
           </select>
         </SRow>
       </>}
-    </fieldset>
-    {!maya && <fieldset className="sgroup" disabled={busy || !serveOwn}>
+    </fieldset>}
+    {!maya && !strata && <fieldset className="sgroup" disabled={busy || !serveOwn}>
       <legend className="eyebrow">Template</legend>
       <SRow label="Template">
         <select aria-label="Template" value={typeof draft.chatTemplate === "string" ? "custom" : "model"}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { autoContext, concurrentOf, contextOf, defaultGpu, neverFits, options, validate, type GpuSettings } from "../src/placement.ts";
+import { autoContext, concurrentOf, contextOf, defaultGpu, neverFits, options, readsOnGpu, settingsFor, validate, type GpuSettings, type ModelSettings, usesVision } from "../src/placement.ts";
 import type { Gpu } from "../src/gpus.ts";
 import { GIB, textModel } from "./fakes.ts";
 
@@ -21,6 +21,57 @@ describe("requests a chat model serves at once", () => {
     expect(concurrentOf(llama, { ...auto, contextLength: 131_072, parallel: 3 })).toBe(3);
     expect(concurrentOf(vllm, { ...auto, contextLength: 131_072, maxSeqs: 8, parallel: 3 })).toBe(8);
     expect(concurrentOf(textModel("embed", 1, { kind: "embedding" }), auto)).toBeNull();
+  });
+});
+
+describe("Muse Glimmer on Strata", () => {
+  // The IQ3_XXS file, its drafter and projector, as the host reads them, on a CMP 100-210: 200K at f16 ran there with
+  // 15.5 GiB in use, 256K at q4_1 ran, and 256K at f16 ran out of memory.
+  const muse = textModel("muse.gguf", 1, {
+    engine: "strata", architecture: "muse-glimmer", size: 12_627_774_976, inputBytes: 2_689_597_440, contextLength: 1_048_576, kvPerToken: 6656,
+    kvWindows: [{ elements: 19_968, window: 2048 }], mmproj: "mmproj.gguf", mmprojSize: 1_664_293_760, mtp: "dflash.gguf", mtpSize: 1_645_665_280, draftTokens: 15,
+  });
+  const auto = { placement: { mode: "auto" as const } };
+  const card = [{ ...gpu(0, 16, "CMP 100-210"), used: 0 }];
+
+  it("takes 200K by itself, 256K with a q4_1 cache, and refuses what ran out of memory", () => {
+    expect(autoContext(muse, auto, card, all)).toBe(204_800);
+    expect(autoContext(muse, { ...auto, kvCacheType: "q4_1" }, card, all)).toBe(262_144);
+    expect(() => validate(muse, { ...auto, contextLength: 262_144 }, card, all)).toThrow(/A context of 262144 tokens needs about .* GB more than GPU 0 has/);
+    expect(() => validate(muse, { ...auto, contextLength: 262_144, kvCacheType: "q4_1" }, card, all)).not.toThrow();
+    // Pictures are read on the processor: the projector takes nothing from the context.
+    expect(autoContext(muse, { ...auto, vision: true }, card, all)).toBe(204_800);
+    expect([usesVision(muse, auto), usesVision(muse, { ...auto, vision: true })]).toEqual([false, true]);
+  });
+
+  it("reads pictures on the GPU of a card with room, beside the drafter and 256K at f16", () => {
+    const big = [{ ...gpu(0, 32, "Tesla V100-SXM2-32GB"), used: 0 }];
+    expect([readsOnGpu(muse, auto, card, all), readsOnGpu(muse, auto, big, all), readsOnGpu({ ...muse, mmproj: null }, auto, big, all)]).toEqual([false, true, false]);
+    // Pinned to the small card of a host with both, the processor would read them.
+    expect(readsOnGpu(muse, { placement: { mode: "gpus", gpus: [0] } }, [...card, { ...big[0]!, index: 1 }], all)).toBe(false);
+    expect(autoContext(muse, { ...auto, vision: true, visionDevice: "gpu" }, big, all)).toBe(262_144);
+  });
+
+  it("answers one request at a time on one GPU, which it fills", () => {
+    expect(concurrentOf(muse, { ...auto, contextLength: 204_800, parallel: 2 })).toBe(1);
+    const two = [...card, { ...card[0]!, index: 1 }];
+    expect(options(muse, { ...auto, contextLength: 32_768 }, two, all).map((o) => o.need)).toEqual([{ 0: 15.5 * GIB }, { 1: 15.5 * GIB }]);
+    expect(() => validate(muse, { placement: { mode: "gpus", gpus: [0, 1] } }, two, all)).toThrow("Strata runs a model on one GPU.");
+    expect(() => validate(muse, { ...auto, parallel: 2 }, card, all)).toThrow("parallel is for llama.cpp; Strata serves this model.");
+  });
+
+  it("takes its own cache types only, and leaves out what was saved for llama.cpp", () => {
+    const llama = { ...muse, engine: undefined }, two = [...card, { ...card[0]!, index: 1 }];
+    expect(() => validate(muse, { ...auto, kvCacheType: "q4_0" }, card, all)).toThrow("kvCacheType must be one of f16, q8_0, q4_1.");
+    expect(() => validate(llama, { ...auto, kvCacheType: "q4_1" }, [{ ...card[0]!, total: 32 * GIB }], all)).toThrow("kvCacheType must be one of f16, q8_0, q4_0.");
+    const saved: ModelSettings = { placement: { mode: "gpus", gpus: [0, 1], split: [1, 1] }, contextLength: 65_536, kvCacheType: "q4_0", flashAttention: "on", parallel: 2, vision: true };
+    expect(settingsFor(muse, saved, two)).toEqual({ ...auto, contextLength: 65_536, vision: true });
+    expect(settingsFor(muse, { placement: { mode: "gpus", gpus: [1] }, kvCacheType: "q4_1" }, two)).toEqual({ placement: { mode: "gpus", gpus: [1] }, kvCacheType: "q4_1" });
+    // A GPU Strata can't use, and the way back once Strata is gone.
+    expect(settingsFor(muse, { placement: { mode: "gpus", gpus: [2] } }, two)).toEqual(auto);
+    expect(settingsFor(llama, saved, two)).toEqual(saved);
+    expect(settingsFor(llama, { ...auto, kvCacheType: "q4_1" }, two)).toEqual(auto);
+    expect(options(muse, saved, two, all).map((o) => o.gpus)).toEqual([[0], [1]]);
   });
 });
 

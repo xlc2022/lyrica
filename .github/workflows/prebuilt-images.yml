@@ -1,6 +1,6 @@
 name: Prebuilt images
 # The CMP 100-210's llama.cpp, sd-server and whisper-server images, ComfyUI on CUDA, the two
-# CUDA flavours of the Kokoro speech server, the Qwen3-TTS one's two flavours and Headless Koharu (host/prebuilt.sh). Headless Koharu's first tag was built
+# CUDA flavours of the Kokoro speech server, the Qwen3-TTS one's two flavours, Headless Koharu and Strata (host/prebuilt.sh). Headless Koharu's first tag was built
 # on the operator's machine and pushed by hand, so testing needn't wait for CI; later
 # tags build here like the others. A host pulls them instead of compiling for half an
 # hour, or downloading gigabytes of PyTorch wheels to build. A tag names
@@ -12,10 +12,10 @@ name: Prebuilt images
 on:
   workflow_dispatch:
   pull_request:
-    paths: ["host/llamacpp/**", "host/sdcpp/**", "host/whispercpp/**", "host/comfyui/**", "host/speech/**", "host/speech-qwen/**", "host/koharu/**", "host/prebuilt.sh", ".github/workflows/prebuilt-images.yml"]
+    paths: ["host/llamacpp/**", "host/sdcpp/**", "host/whispercpp/**", "host/comfyui/**", "host/speech/**", "host/speech-qwen/**", "host/koharu/**", "host/strata/**", "host/prebuilt.sh", ".github/workflows/prebuilt-images.yml"]
   push:
     branches: [main]
-    paths: ["host/llamacpp/**", "host/sdcpp/**", "host/whispercpp/**", "host/comfyui/**", "host/speech/**", "host/speech-qwen/**", "host/koharu/**", "host/prebuilt.sh", ".github/workflows/prebuilt-images.yml"]
+    paths: ["host/llamacpp/**", "host/sdcpp/**", "host/whispercpp/**", "host/comfyui/**", "host/speech/**", "host/speech-qwen/**", "host/koharu/**", "host/strata/**", "host/prebuilt.sh", ".github/workflows/prebuilt-images.yml"]
 permissions:
   contents: read
 concurrency:
@@ -34,7 +34,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [llamacpp, sdcpp, whispercpp, comfyui, speech-cuda, speech-cuda-volta, speech-qwen-cu126, speech-qwen-cu130, koharu]
+        name: [llamacpp, sdcpp, whispercpp, comfyui, speech-cuda, speech-cuda-volta, speech-qwen-cu126, speech-qwen-cu130, koharu, strata]
     env:
       PUBLISH: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
     steps:

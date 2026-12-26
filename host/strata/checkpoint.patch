@@ -1,0 +1,332 @@
+diff --git a/engine/src/glimmer/glimmer_checkpoint.hpp b/engine/src/glimmer/glimmer_checkpoint.hpp
+new file mode 100644
+index 000000000..70d1716c1
+--- /dev/null
++++ b/engine/src/glimmer/glimmer_checkpoint.hpp
+@@ -0,0 +1,68 @@
++// The prompt checkpoint: where the next prompt can resume when the rolling windows cannot go back far enough.
++//
++// The full-attention layers keep every position, so they can resume anywhere. The sliding-window layers and the
++// drafter keep only a ring of recent positions. A prompt that leaves the cached text earlier than a ring reaches
++// back would otherwise be read again from position 0. The engine therefore copies both rings to system memory each
++// time it has read a prompt, and puts them back when the next prompt still starts with that one.
++#pragma once
++
++#include <algorithm>
++#include <cstddef>
++#include <cstdint>
++#include <vector>
++
++namespace strata::glimmer {
++
++// Shorter prompts are read again in a few seconds: no copy is kept for them.
++inline constexpr int kCheckpointMinTokens = 4096;
++
++// How far back the rings reach, and the positions a resumed prompt needs from them.
++struct RingState {
++    int target_window = 0;      // 0: no sliding-window layers
++    int target_ring = 0;        // 0: the ring holds the whole context
++    int64_t target_oldest = 0;
++    int draft_window = 0;       // 0: its window is the whole context
++    int draft_block = 0;        // 0: no drafter
++    int64_t draft_oldest = 0;   // the oldest position that is both in the ring and written
++};
++
++inline int common_prefix(const std::vector<int32_t>& a, const std::vector<int32_t>& b, int limit) {
++    const int n = std::min({limit, static_cast<int>(a.size()), static_cast<int>(b.size())});
++    int i = 0;
++    while (i < n && a[static_cast<size_t>(i)] == b[static_cast<size_t>(i)]) ++i;
++    return i;
++}
++
++// Whether a prompt of n_prompt tokens can go on from `cached` with the rings as they are.
++inline bool rings_reach(const RingState& r, int cached, int n_prompt) {
++    if (cached <= 0) return false;
++    if (r.target_window > 0 && r.target_ring > 0 && r.target_oldest > 0 &&
++        std::max<int64_t>(0, static_cast<int64_t>(cached) + 1 - r.target_window) < r.target_oldest) {
++        return false;
++    }
++    if (r.draft_block <= 0) return true;
++    const int64_t earliest = (r.draft_window > 0)
++        ? std::max<int64_t>(0, static_cast<int64_t>(n_prompt) + r.draft_block - r.draft_window)
++        : 0;
++    return earliest >= r.draft_oldest;
++}
++
++struct ResumePoint {
++    int cached = 0;
++    bool from_checkpoint = false;
++};
++
++// The live cache if its rings reach back far enough, else the checkpoint, else position 0.
++// Pass an empty vector for text that cannot be used.
++inline ResumePoint pick_resume(const std::vector<int32_t>& prompt,
++                               const std::vector<int32_t>& live, const RingState& live_rings,
++                               const std::vector<int32_t>& saved, const RingState& saved_rings) {
++    const int n = static_cast<int>(prompt.size());
++    const int from_live = common_prefix(prompt, live, n - 1);
++    if (rings_reach(live_rings, from_live, n)) return {from_live, false};
++    const int from_saved = common_prefix(prompt, saved, n - 1);
++    if (rings_reach(saved_rings, from_saved, n)) return {from_saved, true};
++    return {};
++}
++
++}  // namespace strata::glimmer
+diff --git a/engine/src/glimmer/glimmer_engine.cu b/engine/src/glimmer/glimmer_engine.cu
+index 591e57190..c53aaf0f8 100644
+--- a/engine/src/glimmer/glimmer_engine.cu
++++ b/engine/src/glimmer/glimmer_engine.cu
+@@ -27,6 +27,7 @@
+ #include "glimmer_kv_pool.hpp"
+ #include "glimmer_mxfp8_prefill.cuh"
+ #include "glimmer_nvfp4_prefill.cuh"
++#include "glimmer_checkpoint.hpp"
+ #include "glimmer_planner.hpp"
+ #include "glimmer_suffix.hpp"
+ #include "glimmer_tc16.cuh"
+@@ -1280,6 +1281,14 @@ struct GlimmerEngine::Impl {
+     int64_t draft_kv_oldest = 0;
+     int64_t draft_kv_valid_from = 0;
+ 
++    // The last prompt read and both rings as they stood at its end (glimmer_checkpoint.hpp), in system memory only.
++    // Valid while the full-attention layers still hold that prompt.
++    std::vector<int32_t> ckpt_prompt;
++    RingState ckpt_rings;
++    int64_t ckpt_draft_oldest = 0;
++    int64_t ckpt_draft_valid_from = 0;
++    PinnedBuf<uint8_t> ckpt_kv;
++
+     // Dual-GPU synchronization & staging
+     PinnedBuf<float> h_stage_res;
+     bool p2p_ok = false;
+@@ -1334,7 +1343,90 @@ struct GlimmerEngine::Impl {
+         void disarm() { active = false; }
+     };
+ 
++    RingState live_rings() const {
++        RingState r;
++        r.target_window = target_sw_win;
++        r.target_ring = target_swa_ring_cap;
++        r.target_oldest = target_swa_oldest;
++        if (model.df_cfg.enabled) {
++            r.draft_window = draft_sw_win;
++            r.draft_block = model.df_cfg.block_size;
++            r.draft_oldest = std::max(draft_kv_oldest, draft_kv_valid_from);
++        }
++        return r;
++    }
++
++    // Copies both rings between the cards and ckpt_kv. False, with nothing copied, when what was saved is of another size.
++    bool copy_rings(bool save) {
++        const auto& cfg = model.cfg;
++        const size_t swa_bytes = static_cast<size_t>(target_swa_alloc_cap) *
++                                 kv_row_bytes_for_mode(swa_kv_mode, cfg.n_kv, cfg.head_dim);
++        size_t draft_bytes = 0;
++        size_t total = 0;
++        for (int l = 0; l < cfg.n_layers; ++l) total += (cfg.sw_pattern[l] != 0) ? 2 * swa_bytes : 0;
++        if (model.df_cfg.enabled) {
++            draft_bytes = static_cast<size_t>(draft_kv_alloc_cap) * static_cast<size_t>(model.df_cfg.n_kv) *
++                          static_cast<size_t>(model.df_cfg.head_dim) * sizeof(__half);
++            total += 2 * draft_bytes * static_cast<size_t>(model.df_cfg.n_layers);
++        }
++        if (ckpt_kv.count() != total) {
++            if (!save) return false;
++            ckpt_kv.alloc(total);
++        }
++        uint8_t* host = ckpt_kv.get();
++        const auto copy = [&](int dev, void* ring, size_t bytes) {
++            GLIMMER_CUDA_CHECK(cudaSetDevice(dev));
++            if (save) {
++                GLIMMER_CUDA_CHECK(cudaMemcpyAsync(host, ring, bytes, cudaMemcpyDeviceToHost, ws[dev].stream));
++            } else {
++                GLIMMER_CUDA_CHECK(cudaMemcpyAsync(ring, host, bytes, cudaMemcpyHostToDevice, ws[dev].stream));
++            }
++            host += bytes;
++        };
++        for (int l = 0; l < cfg.n_layers; ++l) {
++            if (cfg.sw_pattern[l] == 0) continue;
++            const int dev = model.layers[l].device;
++            auto& w = ws[dev];
++            const bool fp16 = (swa_kv_mode == KvMode::Fp16);
++            copy(dev, fp16 ? static_cast<void*>(w.cache_k[l]) : static_cast<void*>(w.cache_k8[l]), swa_bytes);
++            copy(dev, fp16 ? static_cast<void*>(w.cache_v[l]) : static_cast<void*>(w.cache_v8[l]), swa_bytes);
++        }
++        if (model.df_cfg.enabled) {
++            auto& w = ws[model.draft_device];
++            for (int l = 0; l < model.df_cfg.n_layers; ++l) {
++                copy(model.draft_device, w.df_cache_k[static_cast<size_t>(l)], draft_bytes);
++                copy(model.draft_device, w.df_cache_v[static_cast<size_t>(l)], draft_bytes);
++            }
++        }
++        for (int d = 0; d < model.num_gpus; ++d) {
++            GLIMMER_CUDA_CHECK(cudaSetDevice(d));
++            GLIMMER_CUDA_CHECK(cudaStreamSynchronize(ws[d].stream));
++        }
++        GLIMMER_CUDA_CHECK(cudaSetDevice(0));
++        return true;
++    }
++
++    void save_checkpoint(const std::vector<int32_t>& prompt) {
++        ckpt_prompt.clear();
++        if (static_cast<int>(prompt.size()) < kCheckpointMinTokens || target_swa_ring_cap <= 0) return;
++        copy_rings(/*save=*/true);
++        ckpt_rings = live_rings();
++        ckpt_draft_oldest = draft_kv_oldest;
++        ckpt_draft_valid_from = draft_kv_valid_from;
++        ckpt_prompt = prompt;
++    }
++
++    bool restore_checkpoint() {
++        if (!copy_rings(/*save=*/false)) return false;
++        target_swa_oldest = ckpt_rings.target_oldest;
++        draft_kv_oldest = ckpt_draft_oldest;
++        draft_kv_valid_from = ckpt_draft_valid_from;
++        kv_corrupted = false;
++        return true;
++    }
++
+     void invalidate_cache() {
++        ckpt_prompt.clear();
+         cached_prompt.clear();
+         target_swa_oldest = 0;
+         draft_kv_oldest = 0;
+@@ -6919,6 +7011,7 @@ void GlimmerEngine::prefill_tokens(const int32_t* token_ids, int T, int pos0,
+         throw std::runtime_error("Cannot run solo prefill_tokens while batch slots are active");
+     }
+     Impl::CacheInvalidateGuard inv_guard(impl_.get());
++    impl_->ckpt_prompt.clear();
+     impl_->cached_prompt.clear();
+     if (pos0 == 0) {
+         impl_->release_solo_paged_slot0();
+@@ -6974,6 +7067,7 @@ void GlimmerEngine::ingest_embeddings(const float* emb_f32, int T, int pos0,
+         throw std::runtime_error("Cannot run solo ingest_embeddings while batch slots are active");
+     }
+     Impl::CacheInvalidateGuard inv_guard(impl_.get());
++    impl_->ckpt_prompt.clear();
+     impl_->cached_prompt.clear();
+     if (pos0 == 0) {
+         impl_->release_solo_paged_slot0();
+@@ -7185,25 +7279,17 @@ std::vector<int32_t> GlimmerEngine::generate(
+     impl_->ensure_kv_mapped(start_pos + n_prompt + max_tokens + (use_dflash ? impl_->model.df_cfg.block_size : 0));
+ 
+     int cached = 0;
+-    if (!impl_->kv_corrupted && !impl_->paged_batch_active && pos0_override < 0 &&
+-        reuse_prefix && !impl_->cached_prompt.empty()) {
+-        const int lim = std::min(n_prompt - 1, static_cast<int>(impl_->cached_prompt.size()));
+-        while (cached < lim && impl_->cached_prompt[static_cast<size_t>(cached)] == prompt_ids[static_cast<size_t>(cached)]) {
+-            ++cached;
+-        }
+-        if (cached > 0 && impl_->target_swa_ring_cap > 0 && impl_->target_swa_oldest > 0) {
+-            const int64_t earliest_target = std::max<int64_t>(
+-                0, static_cast<int64_t>(cached) + 1 - impl_->target_sw_win);
+-            if (earliest_target < impl_->target_swa_oldest) cached = 0;
+-        }
+-        if (cached > 0 && use_dflash) {
+-            const int64_t earliest_df = (impl_->draft_sw_win > 0)
+-                ? std::max<int64_t>(0, static_cast<int64_t>(n_prompt) + impl_->model.df_cfg.block_size - impl_->draft_sw_win)
+-                : 0;
+-            const int64_t df_floor = std::max(impl_->draft_kv_oldest, impl_->draft_kv_valid_from);
+-            if (earliest_df < df_floor) cached = 0;
+-        }
+-    }
++    if (!impl_->paged_batch_active && pos0_override < 0 && reuse_prefix) {
++        static const std::vector<int32_t> none;
++        const ResumePoint resume = pick_resume(
++            prompt_ids, impl_->kv_corrupted ? none : impl_->cached_prompt, impl_->live_rings(),
++            impl_->ckpt_prompt, impl_->ckpt_rings);
++        cached = resume.cached;
++        if (resume.from_checkpoint && !impl_->restore_checkpoint()) cached = 0;
++    }
++    // Reading overwrites the full-attention positions from `cached` on: the checkpoint keeps the text below, and
++    // rings_reach() says whether its rings still serve that.
++    if (cached < static_cast<int>(impl_->ckpt_prompt.size())) impl_->ckpt_prompt.resize(static_cast<size_t>(cached));
+     if (cached == 0 && start_pos == 0) {
+         impl_->release_solo_paged_slot0();
+         impl_->target_swa_oldest = 0;
+@@ -7266,11 +7352,17 @@ std::vector<int32_t> GlimmerEngine::generate(
+             if (!on_prefill(off + chunk, n_prompt, elapsed_ms)) {
+                 stats.pp_s = now_sec() - t_setup_done;
+                 stats.wall_s = now_sec() - t_start;
++                // Stopped while reading: the rings are part-written, but the checkpoint's own positions are not.
++                std::vector<int32_t> keep = std::move(impl_->ckpt_prompt);
++                impl_->invalidate_cache();
++                impl_->ckpt_prompt = std::move(keep);
++                inv_guard.disarm();
+                 return {};
+             }
+         }
+     }
+     if (cached == 0 && start_pos == 0) impl_->kv_corrupted = false;
++    if (pos0_override < 0 && !impl_->paged_batch_active) impl_->save_checkpoint(prompt_ids);
+ 
+     std::vector<int32_t> pen_hist;
+     if (pen_on) {
+diff --git a/engine/src/glimmer/tests/glimmer_checkpoint_test.cpp b/engine/src/glimmer/tests/glimmer_checkpoint_test.cpp
+new file mode 100644
+index 000000000..95e779592
+--- /dev/null
++++ b/engine/src/glimmer/tests/glimmer_checkpoint_test.cpp
+@@ -0,0 +1,63 @@
++// Checks where a prompt resumes (glimmer_checkpoint.hpp). Needs no GPU.
++#include "../glimmer_checkpoint.hpp"
++
++#include <cstdio>
++#include <numeric>
++
++using namespace strata::glimmer;
++
++static int failed = 0;
++static void check(const char* what, ResumePoint got, int cached, bool from_checkpoint) {
++    if (got.cached == cached && got.from_checkpoint == from_checkpoint) return;
++    std::printf("FAIL %s: resumed at %d (checkpoint %d), expected %d (%d)\n", what, got.cached,
++                got.from_checkpoint, cached, from_checkpoint);
++    ++failed;
++}
++
++static std::vector<int32_t> text(int n, int fork = -1) {
++    std::vector<int32_t> v(static_cast<size_t>(n));
++    std::iota(v.begin(), v.end(), 0);
++    if (fork >= 0) for (int i = fork; i < n; ++i) v[static_cast<size_t>(i)] += 1000000;
++    return v;
++}
++
++// The rings after writing up to `end`: Muse Glimmer's windows, --prefill-chunk 2048.
++static RingState rings(int end) {
++    RingState r;
++    r.target_window = 2048; r.target_ring = 4096; r.target_oldest = std::max(0, end - 4096);
++    r.draft_window = 2048; r.draft_block = 16; r.draft_oldest = std::max(0, end - 2080);
++    return r;
++}
++
++int main() {
++    const auto prompt = text(102735);
++    const auto live = text(102735 + 395);
++    const RingState after_reply = rings(102735 + 395);
++    const RingState after_prompt = rings(102735);
++
++    // The next turn keeps the reply as it was written.
++    check("reply unchanged", pick_resume(text(103500, 103130), live, after_reply, prompt, after_prompt), 103130, false);
++    // The measured full re-read: the client sent the reply back 78 tokens shorter than the engine had written.
++    check("reply re-rendered", pick_resume(text(103052, 102800), live, after_reply, prompt, after_prompt), 102735, true);
++    // A long reply that changed near its start.
++    check("long reply", pick_resume(text(111000, 102740), text(110735), rings(110735), prompt, after_prompt), 102735, true);
++    // Stopped while reading: no live cache.
++    check("stopped", pick_resume(text(104000), {}, rings(0), prompt, after_prompt), 102735, true);
++    // The same prompt again.
++    check("regenerated", pick_resume(prompt, {}, rings(0), prompt, after_prompt), 102734, true);
++    // An edited last message was read from the live cache at 102700, below the checkpoint, and stopped: the
++    // checkpoint keeps the text up to there.
++    check("edited, then stopped", pick_resume(text(130000, 102700), {}, rings(0), text(102700), after_prompt), 102700, true);
++    check("cut too far back", pick_resume(text(130000, 100000), {}, rings(0), text(100000), after_prompt), 0, false);
++    // The history itself changed: nothing to resume from.
++    check("edited history", pick_resume(text(103052, 50000), live, after_reply, prompt, after_prompt), 0, false);
++    check("no checkpoint", pick_resume(text(103052, 102800), live, after_reply, {}, {}), 0, false);
++    // A drafter that reads the whole context can't go on when its cache starts later than position 0.
++    RingState whole = after_prompt;
++    whole.draft_window = 0;
++    check("whole-context drafter, start missing", pick_resume(text(103500, 102735), prompt, whole, {}, {}), 0, false);
++    whole.draft_oldest = 0;
++    check("whole-context drafter", pick_resume(text(103500, 102735), prompt, whole, {}, {}), 102735, false);
++    std::printf(failed ? "%d failed\n" : "ok\n", failed);
++    return failed != 0;
++}

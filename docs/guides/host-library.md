@@ -107,6 +107,34 @@ Two 96 GiB cards should fit the model. Using system RAM can slow it down.
 Leave **Sampling** at the model defaults for temperature **1.0** and
 top-p **1.0**. Maya uses **High** reasoning unless the thread overrides it.
 
+## Set up Muse Glimmer on Strata
+
+You need a V100 or an unlocked CMP 100-210 with 16 GB, and about 16 GB of
+free disk space. Strata fills the card. The host unloads the other models on
+that card when you use this one.
+
+1. On the dashboard of the host, open **Engines** and install **Strata**.
+2. In **Models → Text models → Download model**, select the host.
+3. Choose **Muse Glimmer 1.5 30B IQ3_XXS**, or the **Abliterated** one, and
+   select **Download**. The drafter and the image projector come with it.
+4. Load the model. The first load can take 2 minutes on a CMP 100-210.
+5. Check that the server is **Strata** in **Settings → Serving**.
+
+On a card with 16 GB, the context is 200K tokens. For 256K, set **KV cache** to **Q4_1**, leave
+**Context length** blank and reload the model.
+
+The model answers one request at a time. When a different chat uses it, the
+next message in the first chat takes longer, because the model reads that
+chat again. A chat with a picture takes longer on each message.
+
+On a card with 32 GB, **Vision** is on and the context is 256K tokens.
+
+On a card with 16 GB, **Vision** is off. Your vision model reads the pictures
+instead. To let this model read them, set **Vision** to on in **Settings →
+Serving** and reload the model. The processor reads them, which is slow. On a
+four-core processor, a small picture (512 pixels) takes 5 minutes and a photo
+takes approximately 26 minutes.
+
 ## Set up a Maya model
 
 | Starter | Reads images | Drafting | Refusal ablation |

@@ -632,7 +632,7 @@ async function openGroup(page: Page, name: string) {
 }
 
 
-async function fakeHost(page: Page, downloads: Record<string, unknown>[], models: Record<string, unknown>[] = []) {
+async function fakeHost(page: Page, downloads: Record<string, unknown>[], models: Record<string, unknown>[] = [], gpus: unknown[] = []) {
   const GB = 2 ** 30;
   const started: unknown[] = [];
   const json = (body: unknown) => ({ status: 200, contentType: "application/json", body: JSON.stringify(body) });
@@ -641,7 +641,7 @@ async function fakeHost(page: Page, downloads: Record<string, unknown>[], models
     const local = real.endpoints.find((e) => e.kind === "local")!;
     real.endpoints.push({ ...local, id: "ep-box", name: "box", api: "host", addresses: ["box.lan:7236"], fingerprint: "SHA256:aaaa", state: "up", shared: false, models });
     real.hosts.push({ endpointId: "ep-box", status: {
-      name: "box", version: "0.9.0", fingerprint: "SHA256:aaaa", state: "running", gpus: [], downloads: { active: downloads.filter((d) => d.state === "downloading").length },
+      name: "box", version: "0.9.0", fingerprint: "SHA256:aaaa", state: "running", gpus, downloads: { active: downloads.filter((d) => d.state === "downloading").length },
       modelsFolder: { path: "/srv/models", free: 96 * GB },
     } });
     await route.fulfill(json(real));
@@ -3394,6 +3394,88 @@ test("a Maya copy has a personal ablation default and shared DSpark and vision s
   const hostSave = page.waitForRequest((r) => r.method() === "PUT");
   await host.getByRole("button", { name: "Save", exact: true }).click();
   expect((await hostSave).postDataJSON().settings).toEqual({ ...serving.settings, dspark: "on", vision: false });
+});
+
+
+test("a Strata copy shows only the settings Strata takes, here and on the host", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  const id = "Muse-Glimmer-1.5-30B-GSQ-RCO-IQ3_XXS.gguf", title = "Muse Glimmer 1.5 30B";
+  const shot = async (name: string) => {
+    await noHorizontalScroll(page);
+    if (process.env.SCREENSHOTS) await page.screenshot({ path: `${process.env.SCREENSHOTS}/strata-${name}-${page.viewportSize()!.width}.png`, scale: "css" });
+  };
+  const serving = { model: id, engine: "strata", gpus: [0, 2], settings: { placement: { mode: "auto" } }, contextLength: 204800, maxContextLength: 1048576,
+    trainedContextLength: 1048576, ramBytes: 0, kvBytes: 2889875456, recommended: null, visionDefault: false, extras: { vision: true, mtp: "dflash", draftTokens: 15 } };
+  const gpus = ["CMP 100-210", "RTX 3090", "CMP 100-210"].map((name, index) => ({ index, name, vendor: "nvidia", role: "shared", vram: { total: 16 * 2 ** 30, used: 0 }, settings: { servers: [] }, models: [], queue: { chat: 0, image: 0, background: 0 } }));
+  await fakeHost(page, [], [{ id: "off-strata", modelId: id, status: "listed" }], gpus);
+  await page.route(/\/api\/u\/[^/]+\/library\/text(\?.*)?$/, async (route) => {
+    const real = await (await fetchReal(route)).json();
+    real.entries.unshift({ key: "strata", name: title, starred: false,
+      copies: [{ ...real.entries[0].copies[0], kind: "local", shared: true, offeringId: "off-strata", label: "box/" + id,
+        rawName: id, endpointId: "ep-box", endpointName: "box", capabilities: { vision: true, contextWindow: 204800 } }] });
+    real.total++;
+    await route.fulfill({ json: real });
+  });
+  await page.route("**/offerings/off-strata/settings", (route) => route.fulfill({ json: { values: {}, sources: {}, defaults: {}, dropped: [], contextWindow: { value: 204800, source: "host" } } }));
+  await page.route("**/offerings/off-strata/serving", (route) => route.fulfill({ json: serving }));
+  await page.goto(`/#/u/${userId}/models/text`);
+  const row = page.locator('[data-entry="strata"]');
+  await row.locator(".lrow-main").click();
+  await row.getByRole("button", { name: /^Settings for/ }).click();
+  const drawer = page.getByRole("complementary", { name: "Settings for " + title });
+  await drawer.getByRole("button", { name: "Serving" }).click();
+  const check = async (at: typeof drawer) => {
+    await expect(at.getByText("Placement · Strata")).toBeVisible();
+    for (const label of ["Stretch", "Flash attention", "Draft tokens", "Parallel", "Batch size", "Template"]) await expect(at.getByLabel(label, { exact: true })).toHaveCount(0);
+    // Its pictures take minutes each on the processor, so Vision starts off.
+    const vision = at.getByRole("checkbox", { name: /^Vision/ });
+    await expect(vision).not.toBeChecked();
+    await vision.check();
+    await expect(at.getByRole("checkbox", { name: /^DFlash/ })).toBeChecked();
+    // One GPU, and only those Strata can use.
+    await at.getByRole("button", { name: "Choose GPUs" }).click();
+    await expect(at.getByRole("checkbox", { name: /^GPU/ })).toHaveCount(2);
+    const first = at.getByRole("checkbox", { name: /^GPU 0/ }), second = at.getByRole("checkbox", { name: /^GPU 2/ });
+    await first.check();
+    await second.check();
+    await expect(first).not.toBeChecked();
+    await at.getByLabel("KV cache").selectOption("q4_1");
+    await at.getByLabel("KV cache").scrollIntoViewIfNeeded();
+  };
+  // Strata has no flash attention setting: the host refuses one sent with the cache.
+  const saved = { placement: { mode: "gpus", gpus: [2] }, vision: true, kvCacheType: "q4_1" };
+  await check(drawer);
+  await shot("serving");
+  const save = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/serving"));
+  await drawer.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await save).postDataJSON().settings).toEqual(saved);
+
+  await serveDashboard(page, {
+    "/host/v1/status": { state: "running", modelsFolder: { path: "/models", free: 2 ** 38 }, gpus, servers: [] },
+    "/host/v1/models": { models: [{ id, engine: "strata", server: "llamacpp", kind: "chat", state: "loaded", placement: { mode: "auto" }, size: 12_627_774_976 }] },
+    "/host/v1/models/settings": serving,
+  });
+  await page.goto("https://host.test/#text");
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  const host = page.getByRole("dialog", { name: "Model settings" });
+  await check(host as typeof drawer);
+  await shot("host");
+  const hostSave = page.waitForRequest((r) => r.method() === "PUT");
+  await host.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await hostSave).postDataJSON().settings).toEqual(saved);
+
+  // On a card with room to read pictures Vision starts on, and unticking it is saved.
+  serving.visionDefault = true;
+  await page.goto(`/#/u/${userId}/models/text`);
+  await row.locator(".lrow-main").click();
+  await row.getByRole("button", { name: /^Settings for/ }).click();
+  await drawer.getByRole("button", { name: "Serving" }).click();
+  const vision = drawer.getByRole("checkbox", { name: /^Vision/ });
+  await expect(vision).toBeChecked();
+  await vision.uncheck();
+  const off = page.waitForRequest((r) => r.method() === "PUT" && r.url().endsWith("/serving"));
+  await drawer.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await off).postDataJSON().settings).toEqual({ placement: { mode: "auto" }, vision: false });
 });
 
 

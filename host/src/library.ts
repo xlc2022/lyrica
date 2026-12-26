@@ -48,7 +48,7 @@ export interface Voice {
 }
 
 /** A server that runs some models in vLLM's or llama.cpp's place, where install.sh added it. */
-export type Engine = "maya";
+export type Engine = "maya" | "strata";
 /** The GGUF architectures Project Maya serves: DeepSeek V4.1 Flash (its maya-ds4 engine) and GLM-5.3, 744B (its maya engine). */
 export const MAYA_ARCHITECTURES: readonly string[] = ["deepseek41", "glm-dsa"];
 /**
@@ -56,6 +56,12 @@ export const MAYA_ARCHITECTURES: readonly string[] = ["deepseek41", "glm-dsa"];
  * quants of them. The others keep llama.cpp, which also runs Mistral 5 Flash; Maya's Nano files load only in Maya.
  */
 export const MAYA_OWN_ARCHITECTURES: readonly string[] = ["glm5-next", "glm5next", "nemochonk"];
+
+/**
+ * The GGUF architecture Strata serves: Muse Glimmer 1.5 30B, on a V100-class card that holds the whole model with its
+ * drafter (docs/briefs/strata-engine.md). A larger quant keeps llama.cpp.
+ */
+export const STRATA_ARCHITECTURE = "muse-glimmer";
 
 export interface TextModel {
   /** Path relative to the models folder that holds it, with `/`: the same in every folder (folders.ts). */
@@ -133,7 +139,8 @@ export interface TextModel {
   /**
    * A GGUF that Project Maya serves in llama.cpp's place, on a host with Maya (the engine `maya`): a DeepSeek
    * V4.1 GGUF (`deepseek41`), a GLM-5.3 one (`glm-dsa`) or Maya's own quant of GLM-5.3-Flash (`glm5-next`) or Mistral 5
-   * Nano (`nemochonk`); the scheduler marks it (Scheduler.withEngine). It is otherwise a llama.cpp model.
+   * Nano (`nemochonk`). Or one that Strata serves so (the engine `strata`): Muse Glimmer (`muse-glimmer`) on a
+   * V100-class card. The scheduler marks it (Scheduler.withEngine). It is otherwise a llama.cpp model.
    */
   engine?: Engine;
   /** A speech model's ONNX file, relative to its folder. */
@@ -472,7 +479,8 @@ function expertsOf(shards: string[], layers: number, first: Record<string, numbe
   }
   return {
     ...(per.some((n) => n > 0) ? { expertLayers: per, ...(output || embed ? { outputBytes: output || embed } : {}) } : {}),
-    ...(table ? { layerTable: table, ...(embed ? { inputBytes: embed } : {}) } : {}),
+    ...(table ? { layerTable: table } : {}),
+    ...(embed ? { inputBytes: embed } : {}),
   };
 }
 

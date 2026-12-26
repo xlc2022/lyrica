@@ -126,7 +126,7 @@ This table lists each connection that crosses a process or a machine.
 | `lyricad` | MCP servers | Pi's MCP client (`extension/src/mcp.ts`, `core/src/workspace/mcp.ts`). For example mcp-nixos on 127.0.0.1:8001. | Tool calls |
 | `lyricad` | Updater | Root's `lyrica-update` reads requests from a folder that only `lyricad` writes. It reads health and drains over `update.sock` (`daemon/src/updates.ts`, `daemon/deploy/updater/`). | A commit to install |
 | `lyricad` | Built-in Caddy | Caddy's admin socket. `lyricad` writes the whole JSON configuration (`daemon/src/web/caddy.ts`). | Configuration |
-| `host-api` | Model servers | The internal `models` network: llama.cpp in router mode, vLLM and Maya through `host/vllm/supervisor.py`, ComfyUI, sd.cpp, the speech servers, whisper.cpp, Koharu (`host/src/backends.ts`, `comfy.ts`, `koharu.ts`, `speech.ts`) | Prompts and results. Never the Docker socket. |
+| `host-api` | Model servers | The internal `models` network: llama.cpp in router mode, vLLM, Maya and Strata through `host/vllm/supervisor.py`, ComfyUI, sd.cpp, the speech servers, whisper.cpp, Koharu (`host/src/backends.ts`, `comfy.ts`, `koharu.ts`, `speech.ts`) | Prompts and results. Never the Docker socket. |
 | `host-api` | `fetch` | The internal `fetch-api` network (`host/src/downloads.ts`) | Download requests. No prompts. |
 | `fetch` | Internet | The `egress` network. HTTPS to public addresses only, each redirect checked (`host/src/fetch/guard.ts`, `net.ts`). | Model files into `<models>/lyrica/` |
 | `host-api` | Host updater | A request file in `/var/lib/lyrica-host-update/inbox` (`host/src/updates.ts`, `host/update.sh`) | An `update/…` tag, a commit, or both. Or new models folders, or a list of engine IDs. |
@@ -350,6 +350,15 @@ it.
   `backends.ts` checks Maya's reported context against the requested
   length before releasing a queued chat. Clients apply refusal ablation
   per request on copies that advertise it.
+
+### Strata
+
+- [host/README.md](../host/README.md#strata),
+  [docs/briefs/strata-engine.md](briefs/strata-engine.md).
+- `host/compose.strata.yaml` and `host/strata/` (the image, and our patch
+  that keeps a conversation from being read again).
+- `host/vllm/supervisor.py` (`ENGINE=strata`) serves the models.
+  `Scheduler.withEngine` picks them, and `placement.ts` sizes them.
 
 ### Headless Koharu (image text translation)
 

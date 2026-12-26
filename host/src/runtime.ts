@@ -148,17 +148,26 @@ export function withSampling<B extends { reasoning_effort?: unknown; chat_templa
 }
 
 /**
- * The body without Maya's `strata_resume`: with it, Maya's server writes the answer to disk so its own web page can
- * reconnect to it (serve/server.py's StreamJob). Nothing of a conversation reaches the host's disk.
+ * The body without `strata_resume`, for Maya and Strata: with it, Maya's server writes the answer to disk so its own
+ * web page can reconnect to it (serve/server.py's StreamJob). Nothing of a conversation reaches the host's disk.
+ * Strata's server is of the same family; the version pinned here doesn't read the field.
  */
 export function withoutResume<B extends object>(body: B, model: TextModel): B {
-  if (model.engine !== "maya" || !("strata_resume" in body)) return body;
+  if (!model.engine || !("strata_resume" in body)) return body;
   const { strata_resume: _, ...rest } = body as B & { strata_resume?: unknown };
   return rest as B;
 }
 
 export class Runtime {
-  models: TextModel[] = [];
+  private listed: TextModel[] = [];
+  /** The text models here, each as the host serves it now: a change to a GPU can move a Muse Glimmer file between Strata and llama.cpp. */
+  get models(): TextModel[] {
+    this.listed.forEach((m, i) => (this.listed[i] = this.scheduler.strataOrLlama(m)));
+    return this.listed;
+  }
+  set models(models: TextModel[]) {
+    this.listed = models;
+  }
   /** Every vision projector in the models folder: what a model's projector may be picked from. */
   projectors: { path: string; size: number }[] = [];
   /** The LoRA adapters for text models in the models folder. */
@@ -427,7 +436,7 @@ export class Runtime {
       this.pickProjector(as, picked as string | undefined);
       this.pickLoras(as, Array.isArray(loras) ? loras as { file: string; strength: number }[] : undefined);
       // Refused when saved if the placement can't work, with the reason. Applies at the next load, or on Reload.
-      const saved = validate(as, body.settings as Record<string, unknown>, await s.validationGpus(serverOf(model)), (i) => s.gpuSettings(i), s.onCpu(model), s.ramAllowance);
+      const saved = validate(as, body.settings as Record<string, unknown>, await s.validationGpus(model), (i) => s.gpuSettings(i), s.onCpu(model), s.ramAllowance);
       // A stretch past what the publisher documents was never tested by them: saved only when asked for anyway.
       const rec = this.state.get().recommended[model.id];
       if (saved.stretch && rec?.factor && saved.stretch.factor > rec.factor && body.anyway !== true) {
@@ -520,6 +529,7 @@ export class Runtime {
       model: m.id,
       // Maya serves it in llama.cpp's place (the engine `maya`).
       ...(m.engine ? { engine: m.engine } : {}),
+      ...(m.engine === "strata" ? { gpus: this.scheduler.gpusOf(m).map((g) => g.index), visionDefault: this.scheduler.visionByDefault(m) } : {}),
       settings,
       contextLength: contextOf(m, served),
       maxContextLength: maxContextOf(m, settings),
@@ -640,7 +650,7 @@ export class Runtime {
    * slots of each llama.cpp model and the caches of each vLLM model that
    * served its chats are erased. Models stay loaded; what llama.cpp saved in
    * its RAM prompt cache stays until newer prompts push it out, and Maya's
-   * prefix cache has no erase.
+   * prefix cache and Strata's conversation have no erase.
    */
   async forget(client: string): Promise<void> {
     const l = this.left.get(client);

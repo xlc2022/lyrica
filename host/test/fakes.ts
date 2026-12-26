@@ -38,6 +38,8 @@ export class FakeBackend implements Backend {
   readonly calls: string[] = [];
   readonly gpus: FakeGpus;
   loadMs = 0;
+  /** What a load takes on each of its GPUs, when it isn't what was expected. */
+  takes?: number;
   slept = false;
 
   constructor(gpus: FakeGpus) {
@@ -72,7 +74,7 @@ export class FakeBackend implements Backend {
       });
     });
     this.placements.set(model.id, at);
-    this.gpus.loaded.set(model.id, { ...at.need });
+    this.gpus.loaded.set(model.id, this.takes === undefined ? { ...at.need } : Object.fromEntries(at.gpus.map((g) => [g, this.takes!])));
   }
   async unload(model: TextModel, _release?: boolean) {
     this.calls.push(`unload ${model.id}`);

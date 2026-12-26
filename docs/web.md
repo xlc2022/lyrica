@@ -848,7 +848,7 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   marked "loaded" (LM Studio) or "unknown" when nothing says (no
   placeholder then),
   `PATCH …/offerings/:id`) and, on a model host, **Serving** (`GET|PUT
-  …/serving`, Maya when `engine` is `maya`, otherwise llama.cpp for
+  …/serving`, Maya or Strata when `engine` names it, otherwise llama.cpp for
   `.gguf` and vLLM for folders): Placement (Auto or Choose GPUs, Split ratio or Parallelism,
   Memory share, Pinned through the host's pin route (ticked and fixed, with
   "API access serves this model." under it, while the host's
@@ -877,7 +877,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   field as other engines. Clearing it restores automatic sizing on the
   next load (256K to 1M on the starters). Maya also offers Placement,
   Parallel (up to 8), Vision, MTP drafting or DSpark drafter
-  and its last calibration when the host reports those features. The
+  and its last calibration when the host reports those features. Strata
+  models show Placement, Context length, KV cache (Q4_1 in place of
+  Q4_0), Projector, Vision and DFlash. The
   expanded copy has **Refusal ablation by default** when `ablate` is
   present. It writes only that user's offering settings. **Thread
   settings** can override it for one conversation. The foot: Cancel, **Save and reload** (`POST

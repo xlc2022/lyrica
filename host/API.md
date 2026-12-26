@@ -181,7 +181,7 @@ sees only `apiAccess` in the status.
   (`X-Lyrica-Priority`, `X-Lyrica-Job`) is read: it runs at `chat`.
 - **Its prompt cache is kept apart from Lyrica's** unless the operator
   ticks Share prompt cache: llama.cpp gets `cache_prompt: false`, and a
-  vLLM, Maya or embedding model can't be chosen (vLLM's `cache_salt`
+  vLLM, Maya, Strata or embedding model can't be chosen (vLLM's `cache_salt`
   isn't relied on until a run against its real server shows it works); its answers lose llama.cpp's `timings` (on every streamed chunk
   too) and keep only `prompt_tokens`, `completion_tokens` and
   `total_tokens` in `usage`.
@@ -271,15 +271,16 @@ Used by Lyrica Local.
   GPU. A whisper.cpp model falls
   under the GPUs' `speech` setting and runs on one GPU. `engines`:
   `"maya"` where that engine is installed,
-  which serves DeepSeek V4.1 and GLM-5.3 GGUFs and its own GLM-5.3-Flash and Mistral 5 Nano quants in llama.cpp's place; else `[]`.
+  which serves DeepSeek V4.1 and GLM-5.3 GGUFs and its own GLM-5.3-Flash and Mistral 5 Nano quants in llama.cpp's place, and `"strata"` likewise, which serves the
+  Muse Glimmer GGUFs a V100-class card holds; else `[]`.
   `installed`: the engines installed here, by ID (host/README.md,
   "Engines"): `llamacpp` and any of `comfyui`, `sdcpp`, `vllm`,
-  `whispercpp`, `kokoro`, `qwen-tts`, `koharu` and `maya`. A model whose
+  `whispercpp`, `kokoro`, `qwen-tts`, `koharu`, `maya` and `strata`. A model whose
   engine isn't there stays listed, and a request to it gets `503
   model_unavailable`, "vLLM isn't installed on this host. Install it under
   Engines, on the host's dashboard or its card in Lyrica." Koharu's and
   whisper.cpp's are listed only on a machine that can run the engine, and
-  without Maya its GGUFs are llama.cpp's. Starters of an engine that can be
+  without Maya or Strata their GGUFs are llama.cpp's. Starters of an engine that can be
   installed from here are listed with `missing` (Text starters, below).
   Older hosts don't send it.
 - `engineChoice`: the engines this machine offers (host/README.md,
@@ -393,7 +394,7 @@ Used by Lyrica Local (`GET /host/v1/models`).
   - `server`: `llamacpp` (GGUF), `vllm` (a safetensors folder with a
     `config.json`) or `speech` (a voice model: see below). `engine`:
     `maya` on a `llamacpp` model Maya
-    serves instead (a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash or Mistral 5 Nano quant, where Maya runs), absent otherwise. `kind` is
+    serves instead (a DeepSeek V4.1 or GLM-5.3 GGUF, or Maya's own GLM-5.3-Flash or Mistral 5 Nano quant, where Maya runs), `strata` on a Muse Glimmer GGUF that Strata serves instead (it can change with a GPU's settings), absent otherwise. `kind` is
     `chat`, `embedding`, `rerank`, `transcribe` (Whisper or Voxtral, on vLLM) or
     `speak`. A request for a `rerank` model never unloads a chat model
     to make room: where the two don't fit together it is refused with
@@ -601,12 +602,15 @@ tool choice. Unknown families receive no tool flags and report `tools: false`;
 embeddings and dictation receive neither parser.
 
 - `GET /host/v1/models/settings?model=<id>` answers
-  `{ "model": "<id>", "engine"?: "maya", "settings": { ... }, "contextLength": 32768,
+  `{ "model": "<id>", "engine"?: "maya" | "strata", "gpus"?: [1], "visionDefault"?: false,
+  "settings": { ... }, "contextLength": 32768,
   "maxContextLength": 262144, "trainedContextLength": 262144,
   "kvBytes": 4294967296, "ramBytes": 0, "layerTableBytes": 24696061952,
   "recommended": { ... } | null,
   "stretchUntested": false, "extras": { "vision": true, "mtp": "file" } }`:
-  `engine` as in the models list, then the context served, its maximum (the trained
+  `engine` as in the models list, `gpus` and `visionDefault` for a Strata model
+  only (the GPUs it can use, one at a time, and whether `vision` is on when it
+  is not set), then the context served, its maximum (the trained
   length times the stretch), the trained length (null when the host couldn't
   read it), the KV cache at the served context by the host's estimate, what
   it would keep in system RAM where it loads first (0 when it fits its
@@ -646,6 +650,15 @@ embeddings and dictation receive neither parser.
   `/v1/models` entry for the loaded model. An absent, invalid or shorter
   context fails the load with `503 model_unavailable`. A larger window
   leaves the requested budget unchanged.
+
+  On `engine: "strata"` the host accepts a placement on one GPU, context
+  length, `kvCacheType` (`f16`, `q8_0` or `q4_1`, which is Strata's alone),
+  `vision` (when it is not set: on if the GPU has room to read pictures, else
+  off), `mmproj` and `mtp`. `settings` leaves out what was saved for llama.cpp
+  and Strata can't take: another cache type, a placement that isn't one of
+  `gpus`, and llama.cpp's own settings. It serves one request at a time. An automatic
+  context is at most 262144 tokens, or 204800 with `f16` on a card without room for more. The
+  check of `/v1/models` is the same as Maya's.
 
   These additional serving settings apply at load time
   only when the corresponding file or layer is present.
@@ -768,7 +781,7 @@ embeddings and dictation receive neither parser.
   at once (`model_unavailable`), rather than after the load timeout.
 - Requests a llama.cpp or vLLM chat model serves at once: `parallel` (llama.cpp) or
   `maxSeqs` (vLLM), else by the context it is served with: 1 below 200k
-  tokens, 2 from 200k, 4 from 500k (Mistral 5 Nano on Maya uses 1 while drafting). They share one cache of the whole
+  tokens, 2 from 200k, 4 from 500k (Mistral 5 Nano on Maya uses 1 while drafting, Strata always 1). They share one cache of the whole
   context (llama.cpp gets `kv-unified = true`), and the model list reports
   the number as `parallel`, which the daemon never exceeds.
 - Both: `batchSize` (32 to 65536: llama.cpp's batch size, vLLM's batched
@@ -1005,7 +1018,7 @@ client's requests left since its last forget:
   this only while no request runs, so on a busy model the host waits for
   such a moment, however long, unless the model unloads first. A vLLM that
   can't do it is counted as failed in the log. The freed memory is not blanked: new prompts write over it. A Maya model's
-  prefix cache has no erase (Lyrica Local warns about it);
+  prefix cache and Strata's conversation have no erase (Lyrica Local warns about both);
 - the client's Headless Koharu scans are dropped (`POST /drop` on the
   Headless Koharu server).
 
@@ -1149,7 +1162,9 @@ read the same list.
   GPUs. A starter with `engine` `maya` is listed only where Maya
   runs or could be installed, across the GPUs that allow llama.cpp, or `ram` when it fits in them and
   the machine's memory together (Maya keeps what they don't hold in its own
-  RAM, outside the allowance). A model's sizes share
+  RAM, outside the allowance). One with `engine` `strata` is listed
+  where Strata runs or could be installed. Its `fits` is `gpu` when one
+  V100-class GPU in use holds it, else `too_big`, never `ram`. A model's sizes share
   `variantOf`, each with its `variant` label (`Q3`, `9B`). `size` is the
   bytes to download, `needs` the GPU memory it wants loaded. `state` is
   `here` once the model and its pinned companions are present. The

@@ -19,7 +19,7 @@ function folderWith(name: string, body: unknown) {
 describe("starter files", () => {
   it("loads every shipped starter, each image starter's template and defaults included", () => {
     const companions = loadCompanions(join(STARTERS_DIR, "companions"));
-    expect(companions.map((c) => c.family).sort()).toEqual(["DeepSeek-V4.1-Flash-1214", "GLM-5.3", "GLM-5.3-Flash", "Muse-Glimmer-1.5-30B-NVFP4", "NemoChonk-Nano-95B-A7B-Preview", "Nemotron-3.5-Bolt-74B-A9B", "Nemotron-Labs-Cascade-3-30B-A3B"]);
+    expect(companions.map((c) => c.family).sort()).toEqual(["DeepSeek-V4.1-Flash-1214", "GLM-5.3", "GLM-5.3-Flash", "Muse-Glimmer-1.5-30B", "Muse-Glimmer-1.5-30B", "Muse-Glimmer-1.5-30B-NVFP4", "NemoChonk-Nano-95B-A7B-Preview", "Nemotron-3.5-Bolt-74B-A9B", "Nemotron-Labs-Cascade-3-30B-A3B"]);
     // Lists show them in text-order.json's order, which names every file once.
     const text = loadTextStarterFiles(join(STARTERS_DIR, "text"), companions, join(STARTERS_DIR, "text-order.json"));
     expect(text.slice(0, 2).map((s) => s.id)).toEqual(["qwen3.8-27b", "qwen4-35b-a3b-q3"]);

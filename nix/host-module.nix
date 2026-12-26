@@ -114,7 +114,7 @@ in {
     };
 
     engines = lib.mkOption {
-      type = lib.types.nullOr (lib.types.listOf (lib.types.enum [ "comfyui" "vllm" "whispercpp" "kokoro" "qwen-tts" "koharu" "maya" ]));
+      type = lib.types.nullOr (lib.types.listOf (lib.types.enum [ "comfyui" "vllm" "whispercpp" "kokoro" "qwen-tts" "koharu" "maya" "strata" ]));
       default = null;
       example = [ "comfyui" "vllm" ];
       description = ''
