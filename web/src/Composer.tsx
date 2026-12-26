@@ -125,11 +125,11 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
     const on = (e: Event) => {
       const { detail } = e as CustomEvent<EditMessageRequest>;
       if (detail.base !== base) return;
-      detail.handled = true; setDraft(detail.text); area.current?.focus();
+      detail.handled = true; unsent.handBack(detail.text); area.current?.focus();
     };
     addEventListener(EDIT_MESSAGE_EVENT, on);
     return () => removeEventListener(EDIT_MESSAGE_EVENT, on);
-  }, [base, setDraft]);
+  }, [base, unsent]);
 
   // Dictated text goes in at the caret, with a space on each side where it meets other text.
   const insert = useCallback((text: string) => {
@@ -151,7 +151,7 @@ export function Composer({ pool, base, busy, onSend, onStop, settings, machines,
   const [said, setSaid] = useState("");
   const menuId = useId();
   const cmd = useCommands(draft, (t) => { setDraft(t); area.current?.focus(); }, commands,
-    { say: setSaid, fail: onError, id: menuId });
+    { say: setSaid, fail: onError, back: (line) => { unsent.handBack(line); area.current?.focus(); }, id: menuId });
 
   const moving = useHandover({
     // /new empties the box, then starts the thread.

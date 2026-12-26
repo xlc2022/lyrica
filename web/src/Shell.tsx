@@ -884,7 +884,7 @@ function ListMenu({ at, ctx, onImport, onClose }: { at: { x: number; y: number }
   const ref = useRef<HTMLDivElement>(null);
   const [sub, setSub] = useState<"" | "project" | "group">("");
   const [name, setName] = useState("");
-  const [run, , error] = useAction();
+  const [run, busy, error] = useAction();
   const userId = ctx.user.id;
   const canHover = useCanHover();
   // On a device that can hover New project opens beside its item instead of replacing the menu (docs/ux.md §3).
@@ -924,7 +924,7 @@ function ListMenu({ at, ctx, onImport, onClose }: { at: { x: number; y: number }
     addEventListener("pointerdown", down);
     return () => { removeEventListener("keydown", key); removeEventListener("pointerdown", down); };
   }, [sub, onClose]);
-  const addGroup = () => run(async () => { await post(u(userId, "thread-groups"), { name: name.trim() }); ctx.refreshGroups(); onClose(); });
+  const addGroup = () => (busy ? undefined : run(async () => { await post(u(userId, "thread-groups"), { name: name.trim() }); ctx.refreshGroups(); onClose(); }));
   // A new project is an empty project chat, pinned, opened at once.
   const create = (pool: Pool) => run(() => startThread(userId, pool, { project: true, created: () => { ctx.refreshThreads(); onClose(); } }));
   // The submenu contents, shared by the in-place replacement and the flyout.
@@ -939,7 +939,7 @@ function ListMenu({ at, ctx, onImport, onClose }: { at: { x: number; y: number }
       {sub === "group" ? (
         <form onSubmit={(e) => { e.preventDefault(); if (name.trim()) void addGroup(); }}>
           <input autoFocus aria-label="Group name" value={name} onChange={(e) => setName(e.target.value)} />
-          <button type="submit" className="primary sm" disabled={!name.trim()}>Add</button>
+          <button type="submit" className="primary sm" disabled={busy || !name.trim()}>Add</button>
         </form>
       ) : sub === "project" && !fly ? (
         <><button type="button" className="back" onClick={() => setSub("")}>‹ New project in</button>{projectItems}</>
@@ -1012,6 +1012,13 @@ function ThreadRow({ t, userId, current, beside, menu, openBeside, onRename, dra
   // A project's threads show by default, pinned ones first (pinned from their cards); resolved ones fold under one Resolved row.
   const [open, setOpen] = useState(() => !!t.project || t.children.some((c) => `${c.pool}/${c.id}` === current));
   const [resolvedOpen, setResolvedOpen] = useState(() => t.children.some((c) => c.state === "resolved" && `${c.pool}/${c.id}` === current));
+  // A child opened later (a new branch, a link) shows its row too, once: the person may fold it again.
+  const child = t.children.find((c) => `${c.pool}/${c.id}` === current);
+  useEffect(() => {
+    if (!child) return;
+    setOpen(true);
+    if (child.state === "resolved") setResolvedOpen(true);
+  }, [child?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const children = t.children.filter((c) => c.pinned).concat(t.children.filter((c) => !c.pinned));
   const active = t.project ? children.filter((c) => c.state !== "resolved") : children;
   const resolved = t.project ? children.filter((c) => c.state === "resolved") : [];

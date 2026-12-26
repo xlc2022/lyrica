@@ -58,7 +58,9 @@ export function App() {
         <Login canCancel={state.users.length > 0} onDone={(r) => {
           if (r.replaced) setNotice("Signed out the previous user on this browser.");
           refresh();
-          go({ page: pushLanding ? "notifications" : "home", userId: r.user.id });
+          // Logged out while a page was open (a restart, an update): that page stays, unless it was another user's.
+          if (pushLanding) go({ page: "notifications", userId: r.user.id });
+          else if (route.page === "login" || !("userId" in route) || route.userId !== r.user.id) go({ page: "home", userId: r.user.id });
         }} />
         {toast}
       </>

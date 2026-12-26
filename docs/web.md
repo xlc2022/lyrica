@@ -18,7 +18,7 @@ lives in `Composer.tsx`. Both use one message box with the frequently
 used actions inside its lower edge. Shared styles live in `app.css`.
 
 Use `useDrawer` from `ui.tsx` for a drawer: the focus moves in once, as it
-opens, and Escape closes it. Use `DrawerClose` and `DrawerMenu` in the header. Escape
+opens, and Escape closes it (and only it: a dialog over the drawer goes first, one around it stays). Use `DrawerClose` and `DrawerMenu` in the header. Escape
 closes the menu first and returns focus to its trigger. Use `DrawerForm`
 for explicit saves. The fields scroll inside the form and the footer stays
 visible with the primary action last. Keep immediate settings in their own
@@ -441,7 +441,8 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   nothing focused (a Safari click focuses no button), except in a field, a
   menu, a drawer or the thread beside. It stops at the ends, where that button is disabled, and the
   facts read "Image 2 of 4". Escape closes
-  a menu inside first, then the viewer, and so does any navigation.
+  a menu or drawer inside first, then the viewer, then the expanded Files it was opened
+  from; any navigation closes them all.
 - **Artifacts** (`Artifacts.tsx`, docs/ux.md §6, DESIGN.md "Artifacts"):
   an `artifact` part of the agent's message draws as `ArtifactCard`; the live
   stream's `tool_end.artifact` adds the same part. `openArtifact({ pool, id,
@@ -1801,8 +1802,8 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   with 44 px buttons. Removing turns hides them at
   once and waits five seconds with an Undo toast (`.undo-slot`, just above the
   message box, so Send stays free) before the request goes
-  (leaving the thread sends it at once, and sending a message sends it first;
-  if it is refused, the message stays in the box; it carries the last message shown when it was
+  (leaving the thread or closing the page sends it at once, and sending a message or /compact sends it first;
+  if it is refused, the message or command stays in the box; it carries the last message shown when it was
   asked for, and lyricad refuses it when the thread has gone on since): Delete, and Regenerate or Edit
   before the last turn. On the last turn, Regenerate and Edit go at once.
   Turns that did things are confirmed first: the rewind is previewed, and if
@@ -1969,7 +1970,7 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   a phone, where Enter is a new line); a line that names none, such as a
   path, is sent as a message. A command that works says so to a screen
   reader (a polite live region), and one that can't puts why in the
-  conversation's error line, its text back in the box. The nine commands
+  conversation's error line, its text back in the box, above what was typed meanwhile. The nine commands
   (ten with the terminal's /sleep, within the budget of twelve, PRINCIPLES.md 8):
   /compact [what to keep] (`POST …/compact`), /context (opens the header's
   Context, once there is one), /model [name] (opens the header's picker, or
@@ -2136,7 +2137,7 @@ A content refusal's image marker says "The model declined this image." (never
 the code) and the small text
 links Edit message, Resend and Try <model> (ux §5's agreed action exception
 and §6's image row). The server computes choices from the current task list. Edit message appears only for the last user message
-and copies it into the composer through an in-memory event; Resend repeats
+and puts it in the composer, above any unsent text, through an in-memory event; Resend repeats
 the image call, Try selects the next eligible endpoint. Resend shows at once;
 the other two join it when the options arrive. Busy calls hide the links. Both retries save results in the conversation and recheck consent.
 

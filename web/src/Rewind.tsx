@@ -7,7 +7,7 @@ import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
 import { isChatModel, matchesModel } from "./ModelLabel.tsx";
 import { useMentionText } from "./mentions.ts";
-import { useAction, useDismiss, useInView } from "./ui.tsx";
+import { composing, useAction, useDismiss, useInView } from "./ui.tsx";
 import { modelName } from "./ModelLabel.tsx";
 import SHARED_UI from "./shared.json";
 
@@ -140,7 +140,7 @@ export function MessageMenu({ n, role, rewinder, model, branch }: {
               // Focused at once where there is a keyboard; on touch it would raise one over the list.
               autoFocus={!matchMedia("(pointer: coarse)").matches}
               onChange={(e) => setQ(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const first = shown[0]; if (first && !busy) act(() => regenerate({ offeringId: first.m.id }))(); } }} />
+              onKeyDown={(e) => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); const first = shown[0]; if (first && !busy) act(() => regenerate({ offeringId: first.m.id }))(); } }} />
           )}
           {models && own.map(item)}
           {models && own.length > 0 && rest.length > 0 && <div className="sep sub-sep" role="separator" />}
@@ -180,19 +180,24 @@ const UNDO_MS = 5000;
  */
 export function useUndo() {
   const [pending, setPending] = useState<{ hide: number; label: string }>();
-  const next = useRef<{ go: () => Promise<boolean>; timer: ReturnType<typeof setTimeout> }>(undefined);
-  const settle = useCallback((): Promise<boolean> | undefined => {
+  const next = useRef<{ go: (leaving?: boolean) => Promise<boolean>; timer: ReturnType<typeof setTimeout> }>(undefined);
+  const settle = useCallback((leaving?: boolean): Promise<boolean> | undefined => {
     const p = next.current;
     if (!p) return undefined;
     next.current = undefined;
     clearTimeout(p.timer);
     setPending(undefined);
-    return p.go();
+    return p.go(leaving);
   }, []);
-  useEffect(() => () => void settle(), [settle]);
-  const later = useCallback((label: string, hide: number, go: () => Promise<boolean>) => {
+  useEffect(() => {
+    // Closing or reloading the page doesn't take the removal back.
+    const leave = () => void settle(true);
+    addEventListener("pagehide", leave);
+    return () => { removeEventListener("pagehide", leave); void settle(); };
+  }, [settle]);
+  const later = useCallback((label: string, hide: number, go: (leaving?: boolean) => Promise<boolean>) => {
     void settle();
-    next.current = { go, timer: setTimeout(settle, UNDO_MS) };
+    next.current = { go, timer: setTimeout(() => void settle(), UNDO_MS) };
     setPending({ hide, label });
   }, [settle]);
   const undo = useCallback(() => {

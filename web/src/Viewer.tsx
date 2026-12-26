@@ -122,8 +122,8 @@ export function Viewer({ ctx, threads, file, base, shownPath, thread, list, onSt
 
   return (
     <dialog ref={ref} className="viewer" aria-label={file.name} data-split={(wide && showThread) || undefined}
-      // Escape closes the topmost thing: a menu or drawer open inside first, then the viewer.
-      onCancel={(e) => { e.preventDefault(); if (!document.activeElement?.closest("[role='menu'], .ctx-menu, .drawer")) onClose(); }}>
+      // Escape closes the topmost thing: a menu or drawer open inside first, then the viewer. A file picker inside it says `cancel` too.
+      onCancel={(e) => { if (e.target !== e.currentTarget) return; e.preventDefault(); if (!document.activeElement?.closest("[role='menu'], .ctx-menu, .drawer")) onClose(); }}>
       {showFile && (
         <FilePane file={file} shownPath={shownPath} contentUrl={contentUrl()} viewUrl={viewUrl} settingsUrl={settingsUrl} steps={steps} heading={from?.heading} facts={from?.facts} kind={from?.kind} sealed={from?.sealed}
           actions={(copy) => <>

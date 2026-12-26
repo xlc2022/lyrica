@@ -48,8 +48,13 @@ test("a message's menu regenerates, edits, deletes with Undo, and branches", asy
   await expect(page.getByText("You said: an edited question")).toBeVisible();
 
   // Branch from the agent's reply (a button in its row): the branch opens, with the conversation so far.
-  await page.getByRole("button", { name: "Branch", exact: true }).nth(1).click();
+  let branches = 0;
+  page.on("request", (r) => { if (r.url().endsWith("/branch")) branches++; });
+  await page.getByRole("button", { name: "Branch", exact: true }).nth(1).dblclick();
   await expect(page.getByRole("heading", { level: 1, name: /\(branch\)$/ })).toBeVisible();
+  // A double click makes one, and its row shows in the sidebar under its parent's.
+  expect(branches).toBe(1);
+  await expect(page.locator(".children a.thread[aria-current='page']")).toBeAttached();
   await expect(page.getByText("Branched from")).toBeVisible();
   await expect(page.getByText("You said: an edited question")).toBeVisible();
   // A branch has its own mode, and its picker changes it.
@@ -109,6 +114,42 @@ test("a message sent while Undo is offered stays, and the deleted turn goes", as
   await page.reload();
   await expect(page.getByText("You said: my new message")).toBeVisible();
   await expect(page.locator(".msg.user .body")).toHaveText(["my new message"]);
+});
+
+test("a turn deleted just before the page is reloaded stays deleted, and /compact doesn't take it into the summary", async ({ page, baseURL }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  const say = async (text: string) => { await send(page, text); await expect(page.getByText(`You said: ${text}`)).toBeVisible(); await expect(page.getByRole("button", { name: "Stop", exact: true })).toHaveCount(0); };
+  const remove = async () => {
+    await page.getByRole("button", { name: "More actions" }).last().click();
+    await page.getByRole("menuitem", { name: "Delete", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Undo" })).toBeVisible();
+  };
+  await say("the first words");
+  await say("the second words");
+  await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(4);
+  await remove();
+  await page.reload();
+  await expect(page.getByText("You said: the first words")).toBeVisible();
+  await expect(page.getByText("the second words")).toHaveCount(0);
+
+  await say("the third words");
+  await expect(page.getByRole("button", { name: "More actions" })).toHaveCount(4);
+  await remove();
+  // The deletion reaches lyricad before the compaction asks for its summary.
+  const order: string[] = [];
+  page.on("request", (r) => { const m = r.method() === "POST" && /\/(rewind|compact)$/.exec(r.url()); if (m) order.push(m[1]!); });
+  // One that fails gives its line back above what was typed meanwhile.
+  let fail = () => {};
+  const held = new Promise<void>((r) => { fail = r; });
+  await page.route("**/compact", async (route) => { await held; await route.abort(); });
+  await send(page, "/compact the plan");
+  const box = page.getByLabel("Message", { exact: true });
+  await expect(box).toHaveValue("");
+  await box.fill("typed meanwhile");
+  await expect.poll(() => order).toEqual(["rewind", "compact"]);
+  fail();
+  await expect(box).toHaveValue("/compact the plan\n\ntyped meanwhile");
 });
 
 test("a second view shows the message that started a turn at once, and a delete asked for in the first can't take what it hadn't shown", async ({ page, baseURL }) => {
@@ -631,6 +672,22 @@ test("More emoji says when its list doesn't load, as in a page left open across 
   await expect(failed).toBeVisible();
   if (phone(page)) expect(await hitHeight(failed.getByRole("button", { name: "Reload" }))).toBeGreaterThanOrEqual(44);
   await expect(page.getByText("You said: hello emoji")).toBeVisible();
+});
+
+test("logging in again after the login was lost keeps the page that was open", async ({ page, baseURL, context }) => {
+  await enter(page, baseURL!);
+  await newThread(page, "General");
+  await send(page, "keep this page");
+  await expect(page.getByText("You said: keep this page")).toBeVisible();
+  const at = page.url();
+  // A restart forgets every login, as this browser forgets its own here.
+  await context.clearCookies();
+  await page.reload();
+  await page.getByLabel("Login name").fill("ada");
+  await page.getByLabel("Password").fill("pw");
+  await page.getByRole("button", { name: "Log in" }).click();
+  await expect(page.getByText("You said: keep this page")).toBeVisible();
+  expect(page.url()).toBe(at);
 });
 
 test("a login page left open across an update loads the new build once the login is done", async ({ page, baseURL }) => {
