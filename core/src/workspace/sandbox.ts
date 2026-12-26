@@ -793,12 +793,19 @@ export class Sandbox implements ExecutionTarget {
     // Folders are opened here and mounted by fd. The path the fd really
     // points to is checked, so a symlink swapped in by a running command
     // can't redirect a mount.
-    const mount = (path: string, writable: boolean, dest: string, check?: () => void) => {
-      const fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+    const mount = (path: string, writable: boolean, dest: string, granted?: () => void) => {
+      let fd: number;
+      try {
+        fd = openSync(path, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
+      } catch (err) {
+        // Not left out: a write meant for it would land in the sandbox and be lost.
+        if (granted && (err as NodeJS.ErrnoException).code === "ENOENT") throw new Error(`the folder ${path}, which this thread may use, isn't there any more (renamed, deleted or its drive not connected), so nothing can run here. Tell the user to bring it back or to remove it in Thread settings → Access`);
+        throw err;
+      }
       fds.push(fd);
       const real = readlinkSync(`/proc/self/fd/${fd}`);
       if (real !== path) throw new SandboxDenied(`${path} now resolves to ${real}; refusing to mount it`);
-      check?.();
+      granted?.();
       args.push(writable ? "--bind-fd" : "--ro-bind-fd", String(fds.length + 2), dest);
     };
     // The pool's Nix store first, so the tools' own store paths are mounted over it, read-only.

@@ -512,6 +512,10 @@ describe.skipIf(!sandboxRunnable)("the sandbox", () => {
     await expect(sh("ls", box({}, [{ path: p("via", "sub"), writable: true }]))).rejects.toThrow(/resolves to/);
   });
 
+  it("names a granted folder that is gone", async () => {
+    await expect(sh("ls", box({}, [{ path: p("gone"), writable: false }]))).rejects.toThrow(/the folder .*gone, which this thread may use, isn't there any more/);
+  });
+
   it("has no network when it's off, and the host's when it's on", async () => {
     const tries = [
       `curl -sS --max-time 3 http://127.0.0.1:${port}/`,

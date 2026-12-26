@@ -29,8 +29,8 @@ export function publicKeyOf(privateKey: string): string {
   return [key.type, key.getPublicSSH().toString("base64"), key.comment].filter(Boolean).join(" ");
 }
 
-/** How a kill of a command's process group ended: all of it, part of it left (another account's, as sudo's are), or not sent (no connection). */
-type Ended = "gone" | "left" | "unsent";
+/** How a kill of a command's process group ended: all of it, part of it left (another account's, as sudo's are), all of it when the command itself had ended before, or not sent (no connection). */
+type Ended = "gone" | "behind" | "left" | "unsent";
 /** A command running on a machine, and what ends it there. */
 interface Run { session: SshSession; kill: string; ended?: Promise<Ended> }
 /** How long closing a connection waits for the commands on it to be ended. */
@@ -108,7 +108,7 @@ export class SshTarget implements ExecutionTarget {
         let said = "";
         try {
           await session.exec(command, { onData: (d) => { said += d.toString(); }, timeout: 10 });
-          return said.includes(LEFT) ? "left" : "gone";
+          return said.includes(LEFT) ? "left" : said.includes(BEHIND) ? "behind" : "gone";
         } catch (err) {
           // Every channel of the connection is taken: the stopped command's own, or another kill's, is about to come free.
           if (!channelsFull(err) || tries === 16) return "unsent";
@@ -299,6 +299,7 @@ export class SshTarget implements ExecutionTarget {
             if (how === "unsent" && !this.closed) this.unsent.add(run.kill);
             const left = how === "left" ? `Part of this command runs as another user on ${this.cfg.name}, such as root through sudo, so it couldn't be stopped and is still running there.`
               : how === "unsent" ? `The connection to ${this.cfg.name} was lost, so this command may still be running there.${this.closed ? "" : " The next connection stops it."}` : undefined;
+            if (how === "behind") clean.push(Buffer.from("\n[The command itself had ended; something it started in the background kept its output open and was stopped now. To leave a server running, send its output to a file: nohup … > file 2>&1 &]\n"));
             if (left) { clean.push(Buffer.from(`\n[${left}]\n`)); Object.assign(err as Error, { left }); }
             throw err;
           } finally {
@@ -314,12 +315,16 @@ export class SshTarget implements ExecutionTarget {
 
 /** What a kill prints when part of the group is still there. */
 const LEFT = "lyrica-left";
+/** What a kill prints when the command itself had ended: only what it started in the background held the call open. */
+const BEHIND = "lyrica-behind";
 
 /**
  * A command run in its own session, so stopping it ends everything it
  * started (docs/workspace.md, "Background commands"): `run` starts it with
  * setsid in the account's shell (sh where that is fish or csh), which first keeps its process group's id, and the
- * machine's boot, in a file named for this run; the file goes when the command ends, and its exit code is passed on. `kill` ends
+ * machine's boot, in a file named for this run; its exit code is passed on. The file goes when the command ends, unless
+ * something it started runs on (`server &`): sshd keeps the call open while that holds the output, and the time limit
+ * or a stop then still ends it. Started with its output elsewhere, it lives on, and the small file with it. `kill` ends
  * that group and removes the file. A machine with no setsid runs the
  * command as before, and `kill` does nothing.
  *
@@ -348,12 +353,12 @@ export function groupRun(command: string, ready?: string): { run: string; kill: 
   const shell = 's="${SHELL:-/bin/sh}"; case "$s" in */fish|*/csh|*/tcsh) s=/bin/sh;; esac; ';
   const pause = "sleep 0.1 2>/dev/null || sleep 1";
   return {
-    run: `if command -v setsid >/dev/null 2>&1; then ${shell}exec 3<&0; setsid /bin/sh -c ${start} "$s" ${quote(command)} <&3 3<&- & p=$!; exec ${ready ? "0<&- " : ""}3<&-; ${ready ? `${say}; ` : ""}wait "$p"; r=$?; rm -f ${file}; exit "$r"; else ${ready ? `${say}; ` : ""}${command}
+    run: `if command -v setsid >/dev/null 2>&1; then ${shell}exec 3<&0; setsid /bin/sh -c ${start} "$s" ${quote(command)} <&3 3<&- & p=$!; exec ${ready ? "0<&- " : ""}3<&-; ${ready ? `${say}; ` : ""}wait "$p"; r=$?; case "$(LC_ALL=C; export LC_ALL; kill -s 0 -- "-$p" 2>&1)" in *[Nn]"o such process"*) rm -f ${file};; esac; exit "$r"; else ${ready ? `${say}; ` : ""}${command}
 fi`,
     // For up to 2 s, the file of a start still under way; then, for up to 1 s, the group gone.
     kill: `command -v setsid >/dev/null 2>&1 || exit 0; LC_ALL=C; export LC_ALL; f=${file}; : > "$f.stop"; `
       + `i=0; while [ ! -s "$f" ] && [ "$i" -lt 20 ]; do ${pause}; i=$((i+1)); done; `
-      + `if [ -s "$f" ]; then read -r g b t < "$f"; n=${started("$g")}; [ -z "$n" ] || [ "$n" = "$t" ] || b=other; i=0; while [ "$b" = "${boot}" ] && [ "$i" -lt 10 ]; do `
+      + `if [ -s "$f" ]; then read -r g b t < "$f"; n=${started("$g")}; [ -z "$n" ] || [ "$n" = "$t" ] || b=other; [ -n "$n" ] || [ ! -e "/proc/$$/stat" ] || echo ${BEHIND}; i=0; while [ "$b" = "${boot}" ] && [ "$i" -lt 10 ]; do `
       + `if e=$(kill -s KILL -- "-$g" 2>&1); then ${pause}; i=$((i+1)); else case "$e" in *"not permitted"*) echo ${LEFT};; esac; break; fi; done; fi; rm -f "$f" "$f.stop"`,
   };
 }

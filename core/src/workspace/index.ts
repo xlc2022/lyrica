@@ -241,6 +241,9 @@ export async function resolveHost(host: string): Promise<{ addresses: string[]; 
   return { addresses, outside: addresses.some((a) => !inOwnNetwork(a)) };
 }
 
+/** The address SSH connects to: the first IPv4 one, since the SSH client's sandbox has no IPv6. Without one, the first, which is refused saying so. */
+const sshAddress = (addresses: string[]): string => addresses.find((a) => isIP(a) === 4) ?? addresses[0]!;
+
 interface CommandSweep { since: Date; until: Date; found?: (paths: string[]) => void }
 /** A sandbox command or background command, and the folders it could write (host paths). Open until `until`. */
 interface CommandRun { thread: string; since: number; until?: number; scopes: string[] }
@@ -2095,7 +2098,7 @@ export class Workspace {
       if (!cfg) throw new Error(`no machine ${name}`);
       target = new SshTarget(cfg, {
         transport: this.sshTransport,
-        address: () => this.checkAddress(userId, name),
+        address: async () => sshAddress(await this.checkAddress(userId, name)),
         connected: () => { s.usedMachine(name); s.machineState(name, "online"); },
         failed: (keyChanged) => s.machineState(name, keyChanged ? "keyChanged" : "unreachable"),
       });
@@ -2116,7 +2119,7 @@ export class Workspace {
    * until the user confirms again, so a DNS change can't get past the warning.
    * The refusal is the machine's state, which is where Settings offers Use anyway.
    */
-  private async checkAddress(userId: string, name: string): Promise<string> {
+  private async checkAddress(userId: string, name: string): Promise<string[]> {
     const s = this.settings(userId);
     const m = s.machine(name);
     if (!m) throw new Error(`no machine ${name}`);
@@ -2135,7 +2138,7 @@ export class Workspace {
     }
     if (outside !== m.offNetwork) s.setOffNetwork(name, outside);
     if (m.state?.kind === "offNetwork") s.machineState(name, null);
-    return addresses[0]!;
+    return addresses;
   }
 
   /**
@@ -2190,7 +2193,7 @@ export class Workspace {
     let fingerprint: string | undefined;
     try {
       const session = await this.sshTransport.connect(
-        { host: resolved.addresses[0]!, port: to.port, username: to.username, privateKey: to.privateKey }, (fp) => { fingerprint = fp; return true; });
+        { host: sshAddress(resolved.addresses), port: to.port, username: to.username, privateKey: to.privateKey }, (fp) => { fingerprint = fp; return true; });
       session.close();
       return { ...base, fingerprint, login: true, offNetwork: resolved.outside };
     } catch (err) {
@@ -2361,7 +2364,7 @@ export class Workspace {
     if (!this.machinesFor(t).some((m) => m.name === machine && m.kind === "proxmox")) throw new Error(`${machine} isn't one of this thread's Proxmox machines`);
     const s = this.settings(t.userId);
     const cfg = s.machine(machine)!;
-    const address = await this.checkAddress(t.userId, machine);
+    const address = (await this.checkAddress(t.userId, machine))[0]!;
     // A changed address or name can point at Lyrica's own node later: checked on every call.
     this.refuseOwn(ownAddress([address], this.self()));
     const result = await proxmoxAction(this.proxmoxApi(address, cfg.port, cfg.privateKey, cfg.hostKey, (kind) => s.machineState(machine, kind)), action, vm);
@@ -2457,7 +2460,7 @@ export class Workspace {
       // A token on the user's own Proxmox user stays on that user, as an SSH account is fixed once added.
       const owner = m.username.split("!")[0]!;
       if (m.asUser && !id.startsWith(`${owner}!`)) throw new Error(`the token is ${id.split("!")[0]}'s, not ${owner}'s`);
-      await this.checkProxmox([await this.checkAddress(userId, name)], m.port, next, pinned, m.asUser);
+      await this.checkProxmox([(await this.checkAddress(userId, name))[0]!], m.port, next, pinned, m.asUser);
       if (token !== undefined) s.setToken(name, next, id);
     }
     if (pair && draft !== undefined) {

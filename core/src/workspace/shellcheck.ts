@@ -62,6 +62,9 @@ export const runShellcheck: ShellcheckRun = (command) => new Promise((resolve, r
  */
 export const BLOCKS_IN_DELETE: ReadonlySet<number> = new Set([2086, 2046, 2048, 2068, 2115, 2114, 2154, 2164]);
 
+/** Errors about style, not parsing: `"$k[…"` (1087), which bash reads as the variable and then the text. */
+const NOT_PARSE_ERRORS: ReadonlySet<number> = new Set([1087]);
+
 /** Programs that delete or move files. */
 const DELETES = new Set(["rm", "rmdir", "unlink", "shred", "mv", "truncate"]);
 
@@ -102,7 +105,7 @@ export function blocking(command: string, findings: ShellFinding[]): ShellFindin
     return (first[0] === "cd" || first[0] === "pushd") && del.slice(i + 1).some(Boolean);
   });
   return findings.filter((f) => {
-    if (f.code < 2000) return f.level === "error";
+    if (f.code < 2000) return f.level === "error" && !NOT_PARSE_ERRORS.has(f.code);
     if (!BLOCKS_IN_DELETE.has(f.code)) return false;
     const at = offset(command, f.line, f.column);
     const i = segs.findIndex(([s, e]) => at >= s && at < Math.max(e, s + 1));
