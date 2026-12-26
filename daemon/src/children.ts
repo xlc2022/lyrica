@@ -238,7 +238,7 @@ export class ChildThreads implements ThreadsHost {
     return off;
   }
 
-  async start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; shared?: string; modelOff?: string }> {
+  async start(parent: ThreadContext, req: StartRequest): Promise<{ id: string; link: string; queued?: boolean; paused?: boolean; shared?: string; modelOff?: string }> {
     const userId = parent.user.id;
     const own = parent.view.own;
     const project = !!own.getThread(parent.threadId)?.project;
@@ -265,15 +265,16 @@ export class ChildThreads implements ThreadsHost {
     try {
       const made = await this.create(parent, req, project, queued, slot);
       // Held until the thread's turn begins (`turn`), so a start right after this one still counts it.
-      if (queued) mine.delete(slot);
+      if (made.queued) mine.delete(slot);
       return made;
     } catch (err) {
       mine.delete(slot);
+      this.slotFreed(userId);
       throw err;
     }
   }
 
-  private async create(parent: ThreadContext, req: StartRequest, project: boolean, queued: boolean, slot: { pool?: Pool; thread?: string }): Promise<{ id: string; link: string; queued?: boolean; shared?: string; modelOff?: string }> {
+  private async create(parent: ThreadContext, req: StartRequest, project: boolean, queued: boolean, slot: { pool?: Pool; thread?: string }): Promise<{ id: string; link: string; queued?: boolean; paused?: boolean; shared?: string; modelOff?: string }> {
     const userId = parent.user.id;
     const own = parent.view.own;
     // The store refuses a child of a child; the workspace refuses anything wider than the parent.
@@ -349,6 +350,9 @@ export class ChildThreads implements ThreadsHost {
       own.forgetThread(child.id, "lyrica");
       throw err;
     }
+    // Paused or hidden while its folders were set up: it waits for Resume, as a queued one does.
+    const paused = project && !!this.o.paused?.(userId, parent.pool, parent.threadId);
+    if (paused) queued = true;
     // The person's request, when the start carries one, opens the child's first message: their words, and the
     // brief that reads them — two parts, apart, so the thread can tell what was asked from what the chat makes of it.
     const first = req.request?.trim() ? handoff(req.request.trim(), req.task) : req.task;
@@ -362,7 +366,7 @@ export class ChildThreads implements ThreadsHost {
     const facts = { ...(handover ? { shared: handover } : {}), ...(modelOff ? { modelOff } : {}) };
     if (queued) {
       this.queue.set(`${userId}/${parent.pool}/${child.id}`, { task: first, parent: parent.threadId });
-      return { id: child.id, link, queued: true, ...facts };
+      return { id: child.id, link, queued: true, ...(paused ? { paused } : {}), ...facts };
     }
     try {
       this.task(userId, parent.pool, child.id);
@@ -1094,6 +1098,13 @@ export class ChildThreads implements ThreadsHost {
       this.questionClosed(userId, pool, thread, "withdrawn");
       // A held approval goes with it: Resolve ends what waits on the person (DESIGN.md, Machines).
       this.o.host().withdrawHeld(userId, pool, thread);
+      // So does a wait: for a slot, or for a model, whose message stays in the thread unanswered.
+      this.waiting.delete(`${userId}/${pool}/${thread}`);
+      const hosted = this.o.host().peek(userId, pool, thread);
+      if (hosted?.working && !hosted.busy) {
+        this.endTask(userId, pool, thread);
+        void hosted.stop().catch((err: Error) => this.o.log?.(`ending a resolved thread's wait failed: ${err.name}`));
+      }
     }
     this.db(userId, (db) => db.prepare(`UPDATE child_threads SET resolved_at = ?${resolved ? ", needs_you = 0" : ""} WHERE pool = ? AND thread = ?`)
       .run(resolved ? new Date().toISOString() : null, pool, thread));
@@ -1269,9 +1280,14 @@ export class ChildThreads implements ThreadsHost {
         try { resolved = !!this.row(userId, pool, thread)?.resolved_at; } catch { /* locked */ }
         if (resolved) void this.cleanupResolved(userId, pool, thread);
       }
-      this.wakeWaiting(userId);
-      void this.startQueued(userId);
+      this.slotFreed(userId);
     }
+  }
+
+  /** What waits for a slot goes on, while slots last: threads holding saved messages, then queued ones. */
+  private slotFreed(userId: string): void {
+    this.wakeWaiting(userId);
+    this.startQueued(userId);
   }
 
   /** Whether a project is paused or hidden. */
@@ -1281,12 +1297,11 @@ export class ChildThreads implements ThreadsHost {
 
   /** A project was resumed or shown again: its queued threads may start. */
   resume(userId: string): void {
-    this.wakeWaiting(userId);
-    void this.startQueued(userId);
+    this.slotFreed(userId);
     this.drainWakes(userId);
   }
 
-  /** A slot freed: threads holding saved messages wake, oldest first, while slots last. */
+  /** Threads holding saved messages wake, oldest first, while slots last. */
   private wakeWaiting(userId: string): void {
     if (this.locking.has(userId)) return;
     for (const [key, w] of this.waiting) {
@@ -1306,26 +1321,44 @@ export class ChildThreads implements ThreadsHost {
     }
   }
 
-  /** A slot freed: the oldest queued thread of a project that isn't paused or hidden starts. */
-  private async startQueued(userId: string): Promise<void> {
-    let next: Row | undefined;
+  /** The queued threads of projects that aren't paused or hidden start, oldest first, while slots last. */
+  private startQueued(userId: string): void {
     // Lock frees slots by stopping what runs: nothing starts into it (`lock`).
-    if (this.locking.has(userId)) return;
-    try {
-      if (this.workingCount(userId) >= this.limits.concurrency) return;
-      next = this.rows(userId).find((r) => r.queued && !r.resolved_at && this.queue.has(`${userId}/${r.pool}/${r.thread}`) && !this.o.paused?.(userId, r.pool, r.parent));
-    } catch { return; /* locked */ }
-    if (!next) return;
-    const key = `${userId}/${next.pool}/${next.thread}`;
-    const q = this.queue.get(key)!;
-    this.queue.delete(key);
-    this.db(userId, (db) => db.prepare("UPDATE child_threads SET queued = 0 WHERE pool = ? AND thread = ?").run(next!.pool, next!.thread));
+    while (!this.locking.has(userId)) {
+      let next: Row | undefined, q: { task: string; parent: string };
+      try {
+        if (this.workingCount(userId) >= this.limits.concurrency) return;
+        next = this.rows(userId).find((r) => r.queued && !r.resolved_at && this.queue.has(`${userId}/${r.pool}/${r.thread}`) && !this.o.paused?.(userId, r.pool, r.parent));
+        if (!next) return;
+        const { pool, thread } = next;
+        this.db(userId, (db) => db.prepare("UPDATE child_threads SET queued = 0 WHERE pool = ? AND thread = ?").run(pool, thread));
+        const key = `${userId}/${pool}/${thread}`;
+        q = this.queue.get(key)!;
+        this.queue.delete(key);
+      } catch { return; /* locked */ }
+      // Counted at once, until its turn begins (`turn`), so this can't pass the limit.
+      const slot = { pool: next.pool, thread: next.thread };
+      const mine = this.starting.get(userId) ?? new Set();
+      this.starting.set(userId, mine);
+      mine.add(slot);
+      void this.startNow(userId, next, q).then((started) => {
+        // One held for a model holds no slot.
+        if (!this.o.host().busy(userId, slot.pool, slot.thread)) mine.delete(slot);
+        if (!started) this.slotFreed(userId);
+      });
+    }
+  }
+
+  /** Starts one queued thread. False, and its parent is told, when it couldn't. */
+  private async startNow(userId: string, next: Row, q: { task: string; parent: string }): Promise<boolean> {
     try {
       this.task(userId, next.pool, next.thread);
       await this.o.host().get(userId, next.pool, next.thread).send(q.task, { fromParent: q.parent });
+      return true;
     } catch {
       this.endTask(userId, next.pool, next.thread);
       this.deliver(userId, next.pool, next.parent, `Queued thread [t:${next.thread}] couldn't start, and is idle. Message it to go on.`, next.thread, "update", "now");
+      return false;
     }
   }
 
@@ -1401,9 +1434,10 @@ export class ChildThreads implements ThreadsHost {
 
   /** Drops the records of forgotten threads, and of the children they kept, which are threads of their own now. */
   forget(userId: string, pool: Pool, threads: string[]): void {
-    for (const t of threads) { this.parentWakes.delete(`${userId}/${pool}/${t}`); this.waiting.delete(`${userId}/${pool}/${t}`); this.rounds.delete(`${userId}/${pool}/${t}`); this.unanswered.delete(`${userId}/${pool}/${t}`); this.reports.delete(`${userId}/${pool}/${t}`); this.tasked.delete(`${userId}/${pool}/${t}`); this.noticed.delete(`${userId}/${pool}/${t}`); this.idleWakes.delete(`${userId}/${pool}/${t}`); this.stoppedProjects.delete(`${userId}/${pool}/${t}`); }
+    for (const t of threads) { this.parentWakes.delete(`${userId}/${pool}/${t}`); this.waiting.delete(`${userId}/${pool}/${t}`); this.queue.delete(`${userId}/${pool}/${t}`); this.rounds.delete(`${userId}/${pool}/${t}`); this.unanswered.delete(`${userId}/${pool}/${t}`); this.reports.delete(`${userId}/${pool}/${t}`); this.tasked.delete(`${userId}/${pool}/${t}`); this.noticed.delete(`${userId}/${pool}/${t}`); this.idleWakes.delete(`${userId}/${pool}/${t}`); this.stoppedProjects.delete(`${userId}/${pool}/${t}`); }
     this.db(userId, (db) => db.prepare("DELETE FROM child_threads WHERE pool = @pool AND (thread IN (SELECT value FROM json_each(@t)) OR parent IN (SELECT value FROM json_each(@t)))")
       .run({ pool, t: JSON.stringify(threads) }));
+    this.slotFreed(userId);
   }
 
   /** A child the user cut loose from its parent (POST …/detach): its record goes, so it neither reports to nor is counted under the parent. */
@@ -1411,6 +1445,7 @@ export class ChildThreads implements ThreadsHost {
     const k = `${userId}/${pool}/${thread}`;
     this.rounds.delete(k); this.tasked.delete(k); this.noticed.delete(k); this.exhausted.delete(k); this.planWaits.delete(k);
     this.db(userId, (db) => db.prepare("DELETE FROM child_threads WHERE pool = ? AND thread = ?").run(pool, thread));
+    this.slotFreed(userId);
   }
 
   /**

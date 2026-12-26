@@ -2051,9 +2051,12 @@ export interface CommandOutputText { job: CommandOutputInfo; output: string }
  */
 export interface Queued { id: string; text: string; /** Includes daemon-generated text, so Delete isn't available. */ generated?: true }
 
+/** No model could be reached for `task`: each one tried, and why it didn't answer. */
+export interface Unreached { task: Task; tried: { label: string; reason: string }[] }
+
 export type ThreadEvent =
   /** On every connection, after any replay or message so far: the thread's state now, with what is being made. */
-  | { type: "hello"; busy: boolean; queued: Queued[]; permissions: PermissionRequest[]; making: Making[]; gpuWait?: GpuWait; contextAsk?: ContextAsk; compacting?: true; liveCall?: LiveCall }
+  | { type: "hello"; busy: boolean; queued: Queued[]; permissions: PermissionRequest[]; making: Making[]; gpuWait?: GpuWait; contextAsk?: ContextAsk; compacting?: true; liveCall?: LiveCall; /** A message waits because no model could be reached. */ offline?: Unreached }
   /** Missed events can't be replayed: reload messages. */
   | { type: "reset" }
   /** A file was renamed and stored messages that named it changed: reload every message shown. */
@@ -2095,9 +2098,9 @@ export type ThreadEvent =
    * starts a turn; or one from another thread (`[From t:…]`) or a look (`[Watching
    * threads]`) that reached the running turn, or was kept in the stored
    * thread because the turn stopped or failed before taking it. Stored as a
-   * user message with its mark.
+   * user message with its mark. `stored`: it is stored already, outside any turn's own messages.
    */
-  | { type: "received"; text: string }
+  | { type: "received"; text: string; stored?: true }
   /**
    * In plain words: a model the router refused, an endpoint that's down, a failed tool setup.
    * `reply`: the error of the reply that just ended (as stored, the reply's own `error`), so a view
@@ -2109,7 +2112,7 @@ export type ThreadEvent =
    * paused or stale. For a chat turn the message waits in `queue` and is sent
    * when one answers again. `tried`: labels and reasons, in list order.
    */
-  | { type: "offline"; task: Task; tried: { label: string; reason: string }[] }
+  | ({ type: "offline" } & Unreached)
   | { type: "title"; title: string }
   /** Message n's reactions changed: the agent's reaction, or the user's from another tab. */
   | { type: "reactions"; n: number; reactions: Reaction[] }

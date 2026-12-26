@@ -232,6 +232,8 @@ export class Watcher {
     if (!answer) return this.o.log("a look at a project's threads got an answer that wasn't the JSON asked for");
     const told: Tell[] = [];
     try {
+      // The call took a while: the person may have stopped the chat, or paused the project, meanwhile.
+      if (this.held.has(k) || !this.o.wanted(userId, pool, project)) return;
       const { open } = this.o.threads(userId, pool, project);
       for (const t of raiseOnly ? [] : answer.tell) {
         if (told.length >= WATCH_TELLS) break;

@@ -322,7 +322,8 @@ Each active thread is one Pi session from `openThreadSession`, with
   again and sends it as soon as one answers, or at once when the thread's
   settings change; in a paused or hidden project it waits on until the project
   resumes. A new message goes with it; Stop drops it. The thread isn't busy
-  meanwhile (it gets `turn_end`), so it holds no update back. Lock and
+  meanwhile (it gets `turn_end`), so it holds no update back, and `hello`
+  carries `offline` for a view that opens then. Lock and
   shutdown store the message, and a wake-up (`HELD_RESUME`) has the agent
   answer it after the next login or start. If the machine
   went away mid-turn, Pi's retry is called off and the turn ends. A title
@@ -1000,7 +1001,9 @@ without a replay (a view the user comes back to, or after `reset`) while a
 message is being written first gets that message so far, before `hello`: its
 `message_start`, then its events with each run of text and of reasoning joined
 into one delta, so the view doesn't start mid-sentence. The message so far is
-held in memory only, and dropped when the turn ends.
+held in memory only, and dropped once it is stored with its tools' results,
+or when the turn ends. A `received` marked `stored` was stored between turns:
+the client reloads.
 
 ## Permission prompts
 

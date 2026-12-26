@@ -44,7 +44,7 @@ export function useThread(userId: string, pool: Pool, threadId: string) {
       if (!page.hasMore || first === undefined || (page.messages[0]?.n ?? Infinity) < first) setHasMore(page.hasMore);
       setLoaded(true);
       setLoadError("");
-      dispatch({ type: "stored" });
+      dispatch({ type: "stored", messages: page.messages });
     }, (e: Error) => current && setLoadError(e.message));
     return () => { current = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
