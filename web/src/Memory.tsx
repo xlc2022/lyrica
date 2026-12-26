@@ -17,7 +17,7 @@ import { fromEditable, readable, readableLinks, toEditable } from "./mentions.ts
 import { go, href, type Route } from "./route.ts";
 import { Main, PageHead, usePanel, type ShellContext } from "./Shell.tsx";
 import { ImportMemory } from "./Transfer.tsx";
-import { clock, ConfirmDialog, dateText, Dialog, ErrorText, hidden, Prose, useAction, useDismiss, useLoad, usePhone } from "./ui.tsx";
+import { clock, composing, ConfirmDialog, dateText, Dialog, ErrorText, hidden, Prose, useAction, useDismiss, useLoad, usePhone } from "./ui.tsx";
 
 /** A scope: a pool outside projects, or one project of it. */
 export interface Scope { pool: Pool; project?: string }
@@ -393,9 +393,13 @@ function LineBox({ label, initial, cap, confirm, users, onSave, onCancel }: { la
   const box = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { const el = box.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, []);
   return (
-    <form className="lnedit" onSubmit={(e) => { e.preventDefault(); void run(() => onSave(stored)); }}>
+    <form className="lnedit" onSubmit={(e) => {
+      e.preventDefault();
+      // Enter asks for this itself, whatever the button's state.
+      if (!busy && stored && !over) void run(() => onSave(stored));
+    }}>
       <textarea ref={box} aria-label={label} rows={3} value={text} placeholder={initial ? undefined : "One fact"} onChange={(e) => setText(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); onCancel(); } else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
+        onKeyDown={(e) => { if (composing(e)) return; if (e.key === "Escape") { e.preventDefault(); onCancel(); } else if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.currentTarget.form?.requestSubmit(); } }} />
       {over && <p className="error refuse" role="alert">{(stored.length - cap).toLocaleString()} characters over. Shorten the line, or split it in two.</p>}
       <ErrorText error={error} />
       <div className="actions">

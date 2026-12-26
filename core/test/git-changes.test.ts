@@ -202,6 +202,38 @@ describe("the changes a thread made", () => {
     expect(readFileSync(join(big, ".git", "index")).equals(index)).toBe(true);
   });
 
+  it("reads a renamed main branch's copies against the new name, and a repository with no commit yet", async () => {
+    const root = mkdtempSync(join(tmpdir(), "changes-"));
+    const at = (repo: string, ...args: string[]) => execFileSync("git", ["-C", join(root, repo), "-c", "user.name=Ada", "-c", "user.email=ada@example.test", ...args], { stdio: "pipe" }).toString();
+    try {
+      execFileSync("git", ["init", "-q", "-b", "master", join(root, "origin")]);
+      writeFileSync(join(root, "origin", "a.txt"), "one\n");
+      at("origin", "add", "-A"); at("origin", "commit", "-q", "-m", "Start");
+      execFileSync("git", ["clone", "-q", join(root, "origin"), join(root, "copy")], { stdio: "pipe" });
+      at("copy", "checkout", "-q", "-b", "work");
+      writeFileSync(join(root, "copy", "b.txt"), "two\n");
+      at("copy", "add", "-A"); at("copy", "commit", "-q", "-m", "Mine");
+      at("origin", "branch", "-m", "master", "main");
+      at("copy", "update-ref", "-d", "refs/remotes/origin/master");
+      at("copy", "fetch", "-q", "origin", "main:refs/remotes/origin/main");
+      const copy = await repositoryChanges(local, { name: "copy", path: join(root, "copy") });
+      expect([copy.base, copy.commits.map((c) => c.subject), copy.files.map((f) => f.path)]).toEqual(["origin/main", ["Mine"], ["b.txt"]]);
+
+      execFileSync("git", ["init", "-q", "-b", "main", join(root, "new")]);
+      writeFileSync(join(root, "new", "staged.txt"), "in\n");
+      at("new", "add", "-A");
+      writeFileSync(join(root, "new", "loose.txt"), "out\n");
+      const fresh = await repositoryChanges(local, { name: "new", path: join(root, "new") });
+      expect([fresh.commits, fresh.uncommitted]).toEqual([[], true]);
+      for (const files of [fresh.files, await commitFiles(local, join(root, "new"), WORKING)]) {
+        expect(files.map((f) => [f.path, f.kind, f.added])).toEqual([["loose.txt", "added", 1], ["staged.txt", "added", 1]]);
+      }
+      expect(await fileSides(local, join(root, "new"), "staged.txt", undefined, "all")).toEqual({ after: "in\n" });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("parses numstat with renames and binaries, and the log format", () => {
     expect(parseNumstat(["3\t1\ta.txt", "-\t-\tpic.png", "0\t0\t", "old/c.txt", "new/c.txt", ""].join("\0"))).toEqual([
       { path: "a.txt", kind: "modified", added: 3, removed: 1 },

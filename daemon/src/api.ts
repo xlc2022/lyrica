@@ -3029,6 +3029,7 @@ export interface HostDownload {
   state: "queued" | "downloading" | "uploading" | "verifying" | "done" | "failed" | "cancelled";
   /** true: the checksum matched; false: none was given (always, for an upload); null until done. */
   verified: boolean | null;
+  /** Why it failed; while `verifying`, why the host's scan hasn't listed it yet. */
   error: string | null;
   startedAt: string;
   /** The extra models folder it goes into, by name (HostStatus.modelsFolders); absent for the main folder. */

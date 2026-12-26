@@ -5,6 +5,8 @@ import type { ExecutionTarget, ThreadGitRepository } from "@lyrica/core";
  * goes in as an argument ($1), never into the script. Exits 3 when the folder isn't a repository.
  */
 const STATUS_SCRIPT = 'b=$(git -C "$1" branch --show-current) || exit 3; base=$(git -C "$1" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); '
+  // The branch origin/HEAD names is gone once it is renamed on origin: the usual names then.
+  + 'r() { git -C "$1" rev-parse --verify --quiet "$2^{commit}" >/dev/null 2>&1; }; if [ -n "$base" ] && ! r "$1" "$base"; then base=; for n in origin/main origin/master; do if [ -z "$base" ] && r "$1" "$n"; then base=$n; fi; done; fi; '
   + 'printf "%s\\n%s\\n" "$b" "$base"; if [ -n "$base" ]; then git -C "$1" log -10 --format=%s "$base..HEAD" -- 2>/dev/null; fi; exit 0';
 
 /** Read once per turn, without a model or a network request: one sandbox command per repository. */

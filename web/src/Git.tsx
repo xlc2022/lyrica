@@ -13,7 +13,7 @@ import { duration } from "./Machines.tsx";
 import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, DrawerClose, DrawerForm, DrawerMenu, ErrorText, useAction, useDismiss, useDrawer, useLoad } from "./ui.tsx";
+import { composing, ConfirmDialog, DrawerClose, DrawerForm, DrawerMenu, ErrorText, useAction, useDismiss, useDrawer, useLoad } from "./ui.tsx";
 
 export const KINDS: Record<GitKind, string> = { github: "GitHub", forgejo: "Forgejo", gitea: "Gitea", other: "Other" };
 const POOLS: Record<Pool, string> = { general: "General", private: "Private" };
@@ -299,7 +299,7 @@ export function Repositories({ userId, pool, granted, onChange, starter }: { sta
           <div className="picker repo-pick" role="dialog" aria-label="Add repository"
             onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); close(); plus.current?.focus(); } }}>
             <input type="search" aria-label="Search repositories" placeholder="Search, or paste a URL" autoFocus value={query} onChange={(e) => setQuery(e.target.value)}
-              onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); const first = choices.find((c) => !granted.some((g) => same(g, c))); if (first) add(first); } }} />
+              onKeyDown={(e) => { if (e.key === "Enter" && !composing(e)) { e.preventDefault(); const first = choices.find((c) => !granted.some((g) => same(g, c))); if (first) add(first); } }} />
             {!accounts.length && all.data && <p className="muted small">No {pool} Git account yet</p>}
             {/* A pasted URL is listed under each account on its host, so the pick names the account. */}
             {(pasted.length ? accounts.filter((a) => pasted.some((r) => r.account === a.name)) : accounts).map((a) => {

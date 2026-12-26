@@ -40,7 +40,14 @@ export function useDrawer(onEscape: () => void): RefObject<HTMLElement | null> {
   escape.current = onEscape;
   useEffect(() => {
     ref.current?.focus();
-    const key = (e: KeyboardEvent) => { if (e.key === "Escape") escape.current(); };
+    const key = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // A dialog over the drawer closes first; one the drawer is in (the file viewer) stays, since the key is used up here.
+      const top = [...document.querySelectorAll("dialog:modal")].at(-1);
+      if (top && !top.contains(ref.current)) return;
+      e.preventDefault();
+      escape.current();
+    };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, []);
@@ -113,7 +120,7 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[], refresh: unkno
     fn().then((d) => { if (o.take(a)) { setData(d); setError(""); } }, (e: Error) => { if (o.latest(a)) setError(e.message); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [...deps, ...refresh, tick]);
-  return { data, error, reload: useCallback(() => setTick((t) => t + 1), []), set: setData };
+  return { data, error, reload: useCallback(() => setTick((t) => t + 1), []), set: useCallback((t: T) => { setData(t); setError(""); }, []) };
 }
 
 /** Below the shell's phone breakpoint (app.css). */
@@ -233,7 +240,7 @@ export function InlineRename({ value, label, className, file, onSave, onDone }: 
   return (
     <input className={className ? `rename ${className}` : "rename"} autoFocus aria-label={label} value={draft} onChange={(e) => setDraft(e.target.value)}
       onFocus={(e) => nameFocus(e.target, !!file)} onBlur={() => finish(true)}
-      onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Enter") { e.preventDefault(); finish(true); } else if (e.key === "Escape") { e.preventDefault(); finish(false); } }}
+      onKeyDown={(e) => { e.stopPropagation(); if (composing(e)) return; if (e.key === "Enter") { e.preventDefault(); finish(true); } else if (e.key === "Escape") { e.preventDefault(); finish(false); } }}
       onClick={stop} onDoubleClick={stop} onPointerDown={stop} onContextMenu={stop} />
   );
 }

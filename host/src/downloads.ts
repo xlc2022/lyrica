@@ -151,14 +151,17 @@ export class Downloads {
     return next;
   }
 
+  /** Why the last scan failed, until one works. */
+  private scanError: string | null = null;
+
   /**
    * A download as its caller sees it: `done` only once the scan has listed its model, since lyricad reads the model
-   * list when it sees `done`. Until then it is still verifying, and the scan starts now rather than at the next poll.
+   * list when it sees `done`. Until then it is still verifying, with the reason when the scan failed, and the scan starts now rather than at the next poll.
    */
-  private asListed<D extends { id: string; state: string }>(d: D): D {
+  private asListed<D extends { id: string; state: string; error?: string | null }>(d: D): D {
     if (d.state !== "done" || this.done.has(d.id)) return d;
     void this.refresh().catch(() => {});
-    return { ...d, state: "verifying" };
+    return { ...d, state: "verifying", ...(this.scanError ? { error: this.scanError } : {}) };
   }
 
   private async poll(): Promise<void> {
@@ -179,7 +182,9 @@ export class Downloads {
       this.runtime.changed();
       try {
         await this.runtime.scan();
+        this.scanError = null;
       } catch (error) {
+        this.scanError = error instanceof Error ? error.message : "The model scan failed.";
         this.scanPending = true;
         this.watch();
         throw error;

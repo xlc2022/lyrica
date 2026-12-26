@@ -157,7 +157,7 @@ export function menuRows(draft: string, commands: Command[]): Row[] {
  * The popover's state for the message box: its rows, the keys it takes (Up, Down, Enter, Tab, Escape), and running a
  * whole line on send. `say` is what a screen reader hears after a command; `fail` shows why one couldn't run.
  */
-export function useCommands(draft: string, setDraft: (text: string) => void, env: CommandEnv | undefined, opts: { say: (text: string) => void; fail: (message: string) => void; id: string }) {
+export function useCommands(draft: string, setDraft: (text: string) => void, env: CommandEnv | undefined, opts: { say: (text: string) => void; fail: (message: string) => void; /** Puts a failed command's line back, above what was typed meanwhile. */ back: (line: string) => void; id: string }) {
   const commands = useMemo(() => (env ? commandList(env) : []), [env]);
   const [active, setActive] = useState(0);
   const [closedFor, setClosedFor] = useState<string>();
@@ -174,7 +174,7 @@ export function useCommands(draft: string, setDraft: (text: string) => void, env
       const said = await command.run(arg);
       if (said) opts.say(said);
     } catch (e) {
-      setDraft(`/${command.name} ${arg}`.trimEnd());
+      opts.back(`/${command.name} ${arg}`.trimEnd());
       opts.fail((e as Error).message);
     }
   };

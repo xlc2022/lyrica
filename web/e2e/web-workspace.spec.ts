@@ -502,6 +502,25 @@ test("a line can be added, edited, restored from its History and deleted", async
   await article.getByRole("button", { name: "Save" }).click();
   await expect(line).toContainText("runs at noon");
 
+  // Enter saves a new line once, however often it is pressed, and leaves an input method's own Enter alone.
+  await article.getByRole("button", { name: "Add line" }).click();
+  const added = article.getByLabel("New line", { exact: true });
+  await added.fill("Node 3 has no backups.");
+  await added.dispatchEvent("keydown", { key: "Enter", keyCode: 229, bubbles: true, cancelable: true });
+  await expect(added).toBeVisible();
+  let pressed = () => {};
+  const twice = new Promise<void>((r) => { pressed = r; });
+  await page.route("**/lines", async (route) => { await twice; await route.fallback(); });
+  await added.press("Enter");
+  await added.press("Enter");
+  pressed();
+  await expect(added).toHaveCount(0);
+  await expect(article.locator(".ln", { hasText: "Node 3" })).toHaveCount(1);
+  await article.locator(".ln", { hasText: "Node 3" }).getByRole("button", { name: "Line actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete…" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
+  await expect(article.locator(".ln", { hasText: "Node 3" })).toHaveCount(0);
+
   // Its earlier words wait in History, newest first, with the changed words marked.
   await line.getByRole("button", { name: /^History 2$/ }).click();
   const history = line.getByLabel("History");

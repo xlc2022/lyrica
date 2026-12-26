@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Display, MemoryLink, UserMap } from "../src/api.ts";
 import { linkCitations, plainWords, wordDiff, firstWords } from "../src/memory.ts";
-import { linkMentions, plainMentions, readableLinks } from "../src/mentions.ts";
+import { fromEditable, linkMentions, plainMentions, readableLinks, toEditable } from "../src/mentions.ts";
 
 const show: Display = { theme: "device", sort: "date", showGeneral: true, showPrivate: true, showHidden: false, projects: "all" } as Display;
 const links: Record<string, MemoryLink> = {
@@ -81,5 +81,15 @@ describe("user mentions in a cited page's title", () => {
     const show = { showGeneral: true, showPrivate: true } as Parameters<typeof linkCitations>[4];
     expect(linkCitations("See [p:about].", "general", "u1", readableLinks(links, users), show).markdown)
       .toBe("See [Ada and her tea](#/u/u1/memory/general/p%3Aabout).");
+  });
+});
+
+describe("user mentions while a line is edited", () => {
+  const user = (displayName: string) => ({ displayName, pronouns: { subj: "they", obj: "them", poss: "their", possPro: "theirs", refl: "themself" } });
+  it("shows a name, and keeps the token of one that would name someone else", () => {
+    const users: UserMap = { a: user("Sam"), b: user("Sam"), c: user("Ada") };
+    const text = "[[u:a]] met [[u:c:obj]].";
+    expect(toEditable(text, users)).toBe("[[u:a]] met [[Ada:obj]].");
+    expect(fromEditable(toEditable(text, users), users)).toBe(text);
   });
 });

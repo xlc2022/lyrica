@@ -155,6 +155,9 @@ check and read, then the write) plus the snapshot read before the write.
   (`--bind-fd`), after checking that the opened folder is exactly the granted
   path and that the grant is still allowed. A symlink swapped in by a running
   command can't redirect a mount.
+  A granted folder that is gone (renamed, deleted, its drive not connected)
+  fails every call there with a sentence naming it: leaving it out would let
+  a write meant for it land in the sandbox.
 - A command gets no input: in the sandbox and on a machine it reads
   `/dev/null` (`noInput` in `ops.ts`), so one that waits for input ends, and
   `rg` with no path searches the folder. Only a card's secret or password is
@@ -295,7 +298,7 @@ existed before became general machines at Ask.
   before the mode or any card. Two kinds of finding refuse the call, with
   ShellCheck's own line, column, message and code in the refusal so the agent
   fixes it and runs it again: any parse error (bash would run the lines
-  before it, then stop), and, in a command that deletes or moves files
+  before it, then stop; SC1087, braces around `$k` before a `[`, isn't one), and, in a command that deletes or moves files
   (`rm`, `rmdir`, `unlink`, `shred`, `mv`, `truncate`, `find -delete`,
   `rsync --delete…`, `git clean` or `git rm`) or a `cd`/`pushd` before
   one, an unquoted expansion that splits or globs (SC2086, SC2046,
@@ -383,7 +386,8 @@ existed before became general machines at Ask.
     Strict key exchange is required (OpenSSH 9.6, or a distribution's
     Terrapin fix, has it).
   - A command goes to the account's login shell as `exec /bin/sh -c '…'`
-    (`viaSh`), so an account whose shell is fish or csh works too.
+    (`viaSh`), each line as an argument of its own, so an account whose
+    shell is fish or csh works too.
   - A connection that gets no answer for two minutes (the machine sleeps or
     lost its network) is ended: what waits on it fails, and the next call
     connects afresh.
@@ -1210,7 +1214,9 @@ fixed actions, the token never shown to the agent.
   Files routes, not the chat's read-only mount. Each Files route confines its
   operation to that thread's sandbox: a path outside, a symlink
   out, a root, the panel's own `.lyrica` folder, and any change in a
-  read-only grant are refused (`FilesRefused`). Uploads and copies (`copy`, the panel's
+  read-only grant are refused (`FilesRefused`). A file whose name isn't UTF-8 (from an old
+  archive) is zipped with its folder, its name read as Latin-1; Delete refuses it by name, and
+  deletes it with its folder. Uploads and copies (`copy`, the panel's
   Ctrl+V) land under a free name, as in the message box. A paste from another thread is the browser reading
   one thread's file and uploading it to the other; its refusals (private into general, local-only into a thread that
   isn't) guard the user's own action, as a download and upload by hand would, and are not a boundary. Adds, removes and renames are noted (`panel_files` in
@@ -1231,7 +1237,8 @@ fixed actions, the token never shown to the agent.
   calls and results (so a made image still shows in its message) and the
   thread's draft, in one transaction, not in the agent's reasoning (a provider
   checks it against its signature) or an image's bytes. A folder's files
-  follow it; `cat.png.bak` is another file. A changed entry gets a new
+  follow it; `cat.png.bak` is another file. What the thread published from
+  the file keeps its artifact: `artifacts.movePath` gives it the new path. A changed entry gets a new
   search row and loses its vector until the embedder makes one. Each
   changed thread's open session reopens on the new text at its next turn
   (one cache miss), its open views reload their messages (`renamed`), and
@@ -1264,7 +1271,8 @@ fixed actions, the token never shown to the agent.
   the refusal points to bash.
 - **`~` in a path** given to read, write, edit, copy or page is the home
   folder of where the call runs: `/workspace` in the sandbox, the account's
-  home on a machine. It is expanded before any check or approval.
+  home on a machine. A `file://` URL there is the path it names. Both are
+  settled before any check or approval. The browser's `attach` takes `~` too.
 - **Changes from write and edit calls are recorded**, so removing the
   turns that made a change can undo it (`core/src/workspace/changes.ts`).
   `user.db` has `file_changes`: the call, the target (`sandbox` or
@@ -1732,10 +1740,13 @@ background, so it doesn't hold the turn (`core/src/workspace/jobs.ts`).
   On a machine a command runs in its own session (`groupRun` in
   `core/src/workspace/ssh.ts`: `setsid` in the account's shell, or `sh` where
   that is fish or csh, its process
-  group's id, its start time and the machine's boot id kept in a file under `$TMPDIR` or `/tmp` while it runs), so
+  group's id, its start time and the machine's boot id kept in a file under `$TMPDIR` or `/tmp` while anything of the
+  group runs), so
   stopping one, or its time limit, sends SSH's KILL signal, closes the
   channel and then kills that whole process group: what it started goes
-  too, unless it started a session of its own. A command stopped before it was
+  too, unless it started a session of its own. SSH keeps a call open while a
+  background part (`server &`) holds its output; the time limit or a stop then
+  ends that part, and the output says so. A command stopped before it was
   sent never is, and one stopped as it starts ends itself.
   Closing the connection (Lock, stopping `lyricad`, a machine removed or
   given another address) ends what runs on it first, waiting 5 s at most

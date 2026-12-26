@@ -1046,12 +1046,20 @@ describe.skipIf(!helperRunnable)("an ssh target", () => {
       const running = ops.bash.exec(`sleep 300 & echo $! > ${pidFile}; wait`, dir, { onData: () => {}, signal: stop.signal });
       running.catch(() => {});
       for (let i = 0; i < 100 && !existsSync(pidFile); i++) await new Promise((r) => setTimeout(r, 50));
-      const child = Number(readFileSync(pidFile, "utf8"));
+      let child = Number(readFileSync(pidFile, "utf8"));
       expect(child).toBeGreaterThan(1);
       stop.abort();
       await expect(running).rejects.toThrow(/aborted/);
       // A zombie waiting to be reaped counts as gone: it runs nothing.
       const alive = () => { try { return !/^\d+ \(.*\) Z/.test(readFileSync(`/proc/${child}/stat`, "utf8")); } catch { return false; } };
+      for (let i = 0; i < 100 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
+      expect(alive()).toBe(false);
+      rmSync(pidFile);
+      // What a command leaves in the background holds the call open with its output: the time limit ends it, and says so.
+      out = "";
+      await expect(ops.bash.exec(`sleep 300 & echo $! > ${pidFile}\necho up`, dir, { onData: (d) => { out += d.toString(); }, timeout: 2 })).rejects.toThrow(/timeout/);
+      expect(out).toMatch(/^up\n\n\[The command itself had ended; something it started in the background/);
+      child = Number(readFileSync(pidFile, "utf8"));
       for (let i = 0; i < 100 && alive(); i++) await new Promise((r) => setTimeout(r, 50));
       expect(alive()).toBe(false);
       rmSync(pidFile);

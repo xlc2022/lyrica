@@ -326,11 +326,19 @@ export function sandboxedTransport(sandbox: () => HelperSandbox): SshTransport {
   };
 }
 
+/** What /bin/sh runs for `viaSh`: its arguments, one line each, put together again and run. */
+const JOIN = 'lyrica_nl=$(printf "\\nx"); lyrica_nl=${lyrica_nl%x}; lyrica_run=$1; shift; for lyrica_l do lyrica_run=$lyrica_run$lyrica_nl$lyrica_l; done; set --; unset lyrica_nl lyrica_l; eval "$lyrica_run"';
+
 /**
  * `command` for sshd to hand to the account's login shell, whatever it is: run by /bin/sh, since fish and csh can't
- * read what lyricad sends. A backslash stands outside the quotes, where fish reads it as sh does.
+ * read what lyricad sends. A backslash stands outside the quotes, where fish reads it as sh does, and so does a `!`,
+ * which csh looks up in its history even inside them. csh ends a quoted text at a line end, so a command of several
+ * lines goes as one argument for each.
  */
-export const viaSh = (command: string) => `exec /bin/sh -c '${command.replace(/['\\]/g, (c) => `'\\${c}'`)}'`;
+export const viaSh = (command: string) => {
+  const quoted = (s: string) => `'${s.replace(/['\\!]/g, (c) => `'\\${c}'`)}'`;
+  return command.includes("\n") ? `exec /bin/sh -c ${quoted(JOIN)} /bin/sh ${command.split("\n").map(quoted).join(" ")}` : `exec /bin/sh -c ${quoted(command)}`;
+};
 
 function sessionOf(h: Helper, home: string, closed: (() => void)[]): SshSession {
   const call = async (head: Record<string, unknown>, body?: Buffer): Promise<Frame> => {

@@ -117,7 +117,7 @@ const scheduler = new Scheduler({
   sharedMemory: backend === "vulkan" || (backend === "rocm" && env.LLAMA_UNIFIED_MEMORY === "1") ? ["llamacpp"] : [],
   backends: {
     llamacpp: new LlamaCpp({ url: env.LLAMACPP_URL || "http://llamacpp:8080", serving, models: modelAt, device: (i) => `${backend === "vulkan" ? "Vulkan" : backend === "rocm" ? "ROCm" : "CUDA"}${i}`, cmp: (i) => cmpGpus.has(i), log: stdoutLog, gpus: () => gpuMonitor.read() }),
-    vllm: new Vllm({ url: env.VLLM_URL || "http://vllm:{port}", serving, models: modelAt }),
+    vllm: new Vllm({ url: env.VLLM_URL || "http://vllm:{port}", serving, models: modelAt, allowance: () => host.state.get().systemRam }),
     // DeepSeek V4.1 Flash's GGUFs, on the engine maya (compose.maya.yaml). A first start builds the
     // model's pack (about a minute) and reads its experts into the GPUs and RAM, so it gets an hour.
     ...(engines.has("maya") ? { maya: new Vllm({ url: env.MAYA_URL || "http://maya:{port}", serving, models: modelAt, engine: "maya", loadTimeoutMs: 60 * 60_000 }) } : {}),

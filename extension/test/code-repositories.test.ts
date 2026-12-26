@@ -38,6 +38,12 @@ describe("code repository context", () => {
     expect(context).toMatch(/^garden\/controller: feature\/fix \(base origin\/(main|master)\)\nFix addition\nAdd check\ngarden\/controller PR #4: tests: passed$/);
     expect(calls).toHaveLength(1);
     expect(calls[0]!.at(-1)).toBe(dir);
+    // The base branch renamed on origin, and fetched: origin/HEAD still names the old one here.
+    const old = execFileSync("git", ["-C", dir, "symbolic-ref", "--short", "refs/remotes/origin/HEAD"]).toString().trim();
+    const now = old === "origin/main" ? "origin/master" : "origin/main";
+    execFileSync("git", ["-C", dir, "update-ref", `refs/remotes/${now}`, old]);
+    execFileSync("git", ["-C", dir, "update-ref", "-d", `refs/remotes/${old}`]);
+    expect(await codeRepositories(target, [{ name: "garden/controller", path: dir }])).toBe(`garden/controller: feature/fix (base ${now})\nFix addition\nAdd check`);
     expect(await codeRepositories(target, [])).toBeUndefined();
   });
   it("says a folder that isn't a repository is unavailable", async () => {

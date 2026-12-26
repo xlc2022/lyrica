@@ -344,14 +344,15 @@ describe("workspace tools in a Pi session", () => {
     expect(files.size).toBe(0);
   });
 
-  it("takes ~ in a path as the home of where the call runs, never lyricad's", async () => {
+  it("takes ~ in a path as the home of where the call runs, never lyricad's, and a file:// URL as its path", async () => {
     const held: string[] = [];
     const { files } = await run("auto", [
       fauxToolCall("write", { path: "~/a.md", content: "box" }, { id: "1" }),
       fauxToolCall("write", { path: "~/b.md", content: "pi", machine: "pi" }, { id: "2" }),
+      fauxToolCall("write", { path: "file:///shared/two%20.md", content: "url" }, { id: "3" }),
     ], { machines: [{ name: "pi", kind: "ssh", limit: "auto", root: "/srv" }], approve: async () => true, sameFile: (p) => { held.push(p); return undefined; } });
-    expect([files.get("/workspace/a.md"), files.get("/home/pi/b.md")]).toEqual(["box", "pi"]);
-    expect(held).toEqual(["/workspace/a.md"]);
+    expect([files.get("/workspace/a.md"), files.get("/home/pi/b.md"), files.get("/shared/two .md")]).toEqual(["box", "pi", "url"]);
+    expect(held).toEqual(["/workspace/a.md", "/shared/two .md"]);
   });
 
   it("gives each sandbox command what the thread has used so far, read as it starts, and a machine's command nothing", async () => {

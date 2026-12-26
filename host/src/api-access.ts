@@ -139,6 +139,14 @@ function plainUsage(u: unknown): Record<string, number> | undefined {
   return { prompt_tokens: n(x.prompt_tokens), completion_tokens: n(x.completion_tokens), total_tokens: n(x.total_tokens) };
 }
 
+/** Usage by llama.cpp's `timings`, which end every stream: its `usage` comes only when the request asks for it. */
+function timedUsage(t: unknown): { prompt_tokens: number; completion_tokens: number } | null {
+  if (!t || typeof t !== "object") return null;
+  const x = t as Record<string, unknown>;
+  const n = (v: unknown) => (typeof v === "number" ? v : 0);
+  return { prompt_tokens: n(x.prompt_n) + n(x.cache_n), completion_tokens: n(x.predicted_n) };
+}
+
 /** The fields `scrub` takes out or rewrites, and the usage read from an answer. */
 const REWRITTEN = ['"usage"', '"timings"', '"kv_transfer_params"'];
 
@@ -207,6 +215,7 @@ export class Scrubber {
     try {
       const obj = JSON.parse(data);
       if (obj?.usage) this.usage = obj.usage;
+      else this.usage ??= timedUsage(obj?.timings);
       return this.scrubbing ? `data: ${JSON.stringify(scrub(obj))}` : line;
     } catch {
       return line;

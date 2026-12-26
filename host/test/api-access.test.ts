@@ -235,6 +235,17 @@ describe("the body it sends on", () => {
     expect(new Scrubber(true, true).feed(plain)).toEqual(plain);
   });
 
+  it("counts a stream that ends with llama.cpp's timings alone", () => {
+    const chunk = (o: object) => Buffer.from(`data: ${JSON.stringify(o)}\n\n`);
+    const timings = { cache_n: 5, prompt_n: 20, predicted_n: 7 };
+    const quiet = new Scrubber(true, true);
+    quiet.feed(chunk({ choices: [{ delta: {}, finish_reason: "stop" }], timings }));
+    expect(quiet.usage).toMatchObject({ prompt_tokens: 25, completion_tokens: 7 });
+    const asked = new Scrubber(true, true);
+    asked.feed(chunk({ choices: [], usage: { prompt_tokens: 30, completion_tokens: 8 }, timings }));
+    expect(asked.usage).toMatchObject({ prompt_tokens: 30, completion_tokens: 8 });
+  });
+
   it("makes a certificate that vouches only for its own names", () => {
     const dir = mkdtempSync(join(tmpdir(), "cert-"));
     const ext = (cert: string) => {

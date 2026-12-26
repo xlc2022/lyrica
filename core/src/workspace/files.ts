@@ -125,7 +125,12 @@ function commonFolder(paths: string[]): string {
 /** A zip being built: its stream, its exact length in bytes and how many files it holds. */
 export interface ZipStream { stream: Readable; bytes: number; files: number }
 
-interface ZipFile { path: string; name: Buffer; size: number }
+/** A file to zip: its path as the bytes the disk has (a name in an old encoding isn't UTF-8), its name in the zip, and its size. */
+interface ZipFile { path: Buffer; name: Buffer; size: number }
+
+const strictUtf8 = new TextDecoder("utf-8", { fatal: true });
+/** A zip's name for a path: UTF-8, as the zip says it is. One that isn't is read as Latin-1, so no two become the same. */
+const zipName = (path: Buffer): Buffer => { try { strictUtf8.decode(path); return path; } catch { return Buffer.from(path.toString("latin1"), "utf8"); } };
 
 /**
  * Reads a GNU tar stream one entry at a time: a regular file's name (a long one comes in an `L` entry before it) and
@@ -158,8 +163,9 @@ class TarReader {
   }
 
   /** The next regular file's name and size, or undefined at the end of the archive. */
-  async next(): Promise<{ name: string; size: number } | undefined> {
-    let long: string | undefined;
+  async next(): Promise<{ name: Buffer; size: number } | undefined> {
+    const upToNul = (b: Buffer) => { const end = b.indexOf(0); return end < 0 ? b : b.subarray(0, end); };
+    let long: Buffer | undefined;
     for (;;) {
       let header: Buffer;
       try { header = await this.block(512); } catch { return undefined; }
@@ -168,11 +174,11 @@ class TarReader {
       const type = String.fromCharCode(header[156]!);
       if (type === "L") {
         const body = await this.block(Math.ceil(size / 512) * 512);
-        long = body.subarray(0, size).toString("utf8").replace(/\0+$/, "");
+        long = upToNul(body.subarray(0, size));
         continue;
       }
       if (type !== "0" && type !== "\0") return undefined;
-      const name = long ?? header.subarray(0, 100).toString("utf8").replace(/\0[\s\S]*$/, "");
+      const name = long ?? upToNul(header.subarray(0, 100));
       return { name, size };
     }
   }
@@ -604,10 +610,15 @@ export class ThreadFiles {
     return out;
   }
 
-  /** Deletes files and folders, for good. */
+  /** Deletes files and folders, for good. One already gone is fine; one whose name isn't UTF-8 can't be named here, so it is refused rather than called deleted. */
   async remove(paths: string[]): Promise<void> {
     if (!paths.length) return;
     const ps = paths.map((p) => this.inside(p));
+    const odd = ps.filter((p) => p.includes("\ufffd"));
+    if (odd.length) {
+      const lost = (await this.file(["sh", "-c", 'for p; do [ -e "$p" ] || [ -L "$p" ] || printf "%s\\0" "$p"; done', "sh", ...odd])).toString().split("\0").filter(Boolean);
+      if (lost.length) throw new FilesRefused(`Nothing was deleted. ${lost.map((p) => posix.basename(p)).join(", ")}: this name is in an old text encoding, so the file can't be deleted by name here. Delete its folder, or ask for it to be renamed in the conversation.`);
+    }
     await this.file(["rm", "-rf", "--", ...ps, ...this.thumbsOf(ps)]);
     this.note("removed", ps);
     this.origins.removed?.(ps);
@@ -633,11 +644,12 @@ export class ThreadFiles {
     const chosen = asked.filter((p) => !asked.some((o) => p.startsWith(`${o}/`)));
     const shared = new Set(chosen.map((p) => posix.basename(p))).size < chosen.length ? commonFolder(chosen) : undefined;
     for (const p of chosen) {
-      const out = await this.capped(["find", p, "-name", PANEL_DIR, "-prune", "-o", "-type", "f", "-printf", ZIP_PRINTF], ZIP_FILES_LIMIT + 1 - files.length);
+      const out = await this.cappedBytes(["find", p, "-name", PANEL_DIR, "-prune", "-o", "-type", "f", "-printf", ZIP_PRINTF], ZIP_FILES_LIMIT + 1 - files.length);
+      const base = shared ?? posix.dirname(p), above = Buffer.byteLength(base === "/" ? base : `${base}/`);
       for (const line of out) {
         const tab = line.indexOf("\t");
-        const path = line.slice(tab + 1);
-        files.push({ path, name: Buffer.from(posix.relative(shared ?? posix.dirname(p), path), "utf8"), size: Number(line.slice(0, tab)) });
+        const path = line.subarray(tab + 1);
+        files.push({ path, name: zipName(path.subarray(above)), size: Number(line.subarray(0, tab)) });
         if (files.length > ZIP_FILES_LIMIT) throw new FilesRefused(`more than ${ZIP_FILES_LIMIT} files; zip fewer at a time`);
       }
     }
@@ -652,7 +664,7 @@ export class ThreadFiles {
     const err: Buffer[] = [];
     child.stderr.on("data", (d: Buffer) => err.push(d));
     child.stdin.on("error", () => {});
-    child.stdin.end(Buffer.concat(files.flatMap((f) => [Buffer.from(f.path, "utf8"), Buffer.alloc(1)])));
+    child.stdin.end(Buffer.concat(files.flatMap((f) => [f.path, Buffer.alloc(1)])));
     const closed = new Promise<number | null>((resolve) => (child.exitCode !== null || child.signalCode !== null ? resolve(child.exitCode) : child.once("close", resolve)));
     const said = () => Buffer.concat(err).toString().trim();
     const tar = new TarReader(child.stdout as AsyncIterable<Buffer>);
@@ -662,7 +674,7 @@ export class ThreadFiles {
       const now = dosTime(new Date());
       for (const f of files) {
         const entry = await tar.next();
-        if (!entry || entry.name !== f.path) {
+        if (!entry || !entry.name.equals(f.path)) {
           child.kill("SIGKILL");
           await closed;
           throw new Error(said() || `could not read ${f.path}`);
@@ -743,8 +755,19 @@ export class ThreadFiles {
 
   /** Runs a find that prints NUL-ended lines, stopping it after `n` of them. */
   private async capped(argv: string[], n: number): Promise<string[]> {
+    return (await this.cappedBytes(argv, n)).map((line) => line.toString());
+  }
+
+  /** The same lines as bytes, for names that aren't UTF-8. */
+  private async cappedBytes(argv: string[], n: number): Promise<Buffer[]> {
     const out = await this.file(["sh", "-c", 'n=$1; shift; "$@" | head -z -n "$n"', "sh", String(n), ...argv]);
-    return out.toString().split("\0").filter(Boolean);
+    const lines: Buffer[] = [];
+    for (let at = 0; at < out.length;) {
+      const end = out.indexOf(0, at), stop = end < 0 ? out.length : end;
+      if (stop > at) lines.push(out.subarray(at, stop));
+      at = stop + 1;
+    }
+    return lines;
   }
 
   /** Runs a command and throws its error output if it fails. */
