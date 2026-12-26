@@ -132,6 +132,7 @@ export class Comfy implements Backend {
       const promptId = randomUUID();
       let finished = false;
       let ws: WebSocket | null = null;
+      await this.answering(signal);
       try {
         for (const [key, data] of Object.entries(images)) names[key] = await this.upload(uploadName(key, data), data);
         const prompt = build(names);
@@ -236,6 +237,19 @@ export class Comfy implements Backend {
         await this.post("/history", { clear: true });
       }
     });
+  }
+
+  /**
+   * Waits for a ComfyUI that isn't there: gate.py starts a crashed one again, and the scheduler, which still counts
+   * its recipe as loaded, doesn't load it first. One that hangs isn't waited for: the job itself says so.
+   */
+  private async answering(signal?: AbortSignal): Promise<void> {
+    const up = () => fetch(`${this.base}/system_stats`, { signal: AbortSignal.timeout(Math.min(5_000, this.callMs)) }).then((r) => r.ok, (e: Error) => e.name === "TimeoutError");
+    if (await up()) return;
+    await poll(async () => {
+      if (signal?.aborted) throw new HostError(503, "model_unavailable", "The request was cancelled.");
+      return up();
+    }, this.startMs, "ComfyUI");
   }
 
   private async post(path: string, body: object): Promise<void> {

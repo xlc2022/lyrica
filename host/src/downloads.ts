@@ -44,12 +44,14 @@ export class Downloads {
   private scanPending = false;
   private done = new Set<string>();
   active = 0;
-  /** The paths being downloaded now (queued, downloading or verifying). */
-  inFlight = new Map<string, string>();
+  /** The files on their way (queued, downloading, uploading or verifying) by path: the models folder each goes into, and its size. */
+  inFlight = new Map<string, { folder: string; size: number }>();
+  /** When each recorded file was downloaded, as last read; null before the first look. */
+  private recorded: Map<string, string> | null = null;
 
   /** A shared starter file may already be queued for another variant. Keep its weights on the same drive. */
   destination(path: string): string | undefined {
-    if (this.inFlight.has(path)) return this.inFlight.get(path);
+    if (this.inFlight.has(path)) return this.inFlight.get(path)!.folder;
     const record = this.runtime.record.get(path);
     const folders = this.runtime.folders;
     return record && folders.recorded(record) ? folders.list.find((f) => f.hostPath === (record.root ?? folders.main.hostPath))?.name : undefined;
@@ -171,13 +173,16 @@ export class Downloads {
     });
     if (this.closed) return;
     this.runtime.record = new Map((files as RecordEntry[]).map((r) => [r.path, r]));
-    const paths = downloads as { state: string; path: string; folder?: string }[];
+    const paths = downloads as { state: string; path: string; size: number; folder?: string }[];
     const going = paths.filter((d) => ["queued", "downloading", "verifying"].includes(d.state));
     // An upload waiting for its next piece may wait for days: it holds its path, but isn't watched.
     this.active = going.length;
-    this.inFlight = new Map([...going, ...paths.filter((d) => d.state === "uploading")].map((d) => [d.path, d.folder ?? this.runtime.folders.main.name]));
+    this.inFlight = new Map([...going, ...paths.filter((d) => d.state === "uploading")].map((d) => [d.path, { folder: d.folder ?? this.runtime.folders.main.name, size: d.size }]));
     const finished = (downloads as { id: string; state: string }[]).filter((d) => d.state === "done" && !this.done.has(d.id));
-    if (finished.length || this.scanPending) {
+    // One cleared from the list before this look is only in the record.
+    const landed = (files as RecordEntry[]).some((r) => this.recorded && this.recorded.get(r.path) !== r.downloadedAt);
+    this.recorded = new Map((files as RecordEntry[]).map((r) => [r.path, r.downloadedAt]));
+    if (finished.length || landed || this.scanPending) {
       this.scanPending = false;
       this.runtime.changed();
       try {
@@ -190,7 +195,7 @@ export class Downloads {
         throw error;
       }
     }
-    if (finished.length) {
+    if (finished.length || landed) {
       for (const d of finished) this.done.add(d.id);
       // A model just downloaded gets its card's recommendations, from the repository it came from.
       for (const m of this.runtime.models) {

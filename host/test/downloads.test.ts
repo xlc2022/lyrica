@@ -333,6 +333,19 @@ describe("downloads through host-api", () => {
     expect((await s.api(`/host/v1/models/files?model=${encodeURIComponent("lyrica/upload/mine.gguf")}`, { method: "DELETE" })).body.deleted).toEqual(["lyrica/upload/mine.gguf"]);
   });
 
+  it("offers an upload whose name ends in capitals, though it was cleared from the list at once", async () => {
+    const s = await stack();
+    const file = s.hub.files["model-Q4_K_M.gguf"]!;
+    const { body } = await s.api("/host/v1/uploads", { body: { name: "Mine.GGUF", size: file.length } });
+    expect(body.path).toBe("lyrica/upload/Mine.gguf");
+    // Straight to the download service, so host-api first looks once the list is empty.
+    const put = await fetch(`${s.fetchUrl}/uploads/${body.id}?offset=0`, { method: "PUT", body: new Uint8Array(file) });
+    expect(put.status).toBe(200);
+    await expect.poll(async () => ((await (await fetch(`${s.fetchUrl}/downloads/${body.id}`)).json()) as { state: string }).state).toBe("done");
+    await s.api(`/host/v1/downloads/${body.id}`, { method: "DELETE" });
+    await expect.poll(async () => (await s.api("/host/v1/models")).body.models).toEqual([expect.objectContaining({ id: "lyrica/upload/Mine.gguf", downloaded: true })]);
+  });
+
   it("deletes an upload that isn't what its name says, and cancels one part way", async () => {
     const s = await stack();
     const fake = Buffer.alloc(500, 1);

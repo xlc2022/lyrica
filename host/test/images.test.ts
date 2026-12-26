@@ -598,6 +598,14 @@ describe("recipes", () => {
     expect(book(dir).get(old.id).useFor).toBe("both");
   });
 
+  it("keeps a small H3 file's limit on a clip's length when a scan found the file", () => {
+    const small = STARTERS.find((s) => s.id === "minimax-h3-turbo-w6a8")!;
+    const parts = small.parts.map((p) => ({ file: p.path, size: 1, format: "safetensors", role: p.role, slot: p.slot ?? null, arch: p.role === "diffusion" ? "minimax-h3" : null }) as Part);
+    const b = book();
+    b.propose(parts);
+    expect(b.all()[0]).toMatchObject({ template: small.template, longestSeconds: small.longestSeconds });
+  });
+
   it("proposes recipes from matching parts, lists missing ones, and leaves files without a template alone", () => {
     const dir = folder({
       [`${Z}/diffusion_models/z.safetensors`]: Z_DIFFUSION, [`${Z}/text_encoders/qwen_3_4b.safetensors`]: QWEN3,
@@ -1169,13 +1177,18 @@ describe("ComfyUI jobs", () => {
     const stuck = net.createServer((sock) => sockets.push(sock));
     await new Promise<void>((r) => stuck.listen(0, "127.0.0.1", r));
     open.push({ close: () => { for (const x of sockets) x.destroy(); stuck.close(); } });
-    const comfy = new Comfy(`http://127.0.0.1:${(stuck.address() as AddressInfo).port}`, 60_000, 100);
+    const { port } = stuck.address() as AddressInfo;
+    const comfy = new Comfy(`http://127.0.0.1:${port}`, 60_000, 100, undefined, 300);
     await expect(comfy.run({ image: PNG }, () => ({}))).rejects.toThrow("didn't answer");
     await expect(comfy.run({}, () => ({}))).rejects.toThrow("didn't answer");
-    // Off entirely.
+    // Off entirely, for longer than a start takes.
     stuck.close();
     for (const x of sockets) x.destroy();
     await expect(comfy.run({ image: PNG }, () => ({}))).rejects.toThrow("didn't answer");
+    // It crashed, and gate.py starts it again: the job waits for it.
+    const job = new Comfy(`http://127.0.0.1:${port}`).run({ image: PNG }, () => ({}));
+    setTimeout(async () => open.push(await fakeComfy({ port })), 200);
+    expect((await job).pngs).toHaveLength(1);
   });
 
   it("interrupts and dequeues a job that times out or is cancelled", async () => {

@@ -58,7 +58,7 @@ export interface Template {
   references: number;
   mask: boolean;
   /**
-   * Values its recipes run with when they set none, over the host's own (`shift` 1.15 for Krea 2, the model's
+   * Values its recipes run with when they set none, over the host's own (`shift` 1.15 for Krea 2 and 5 for MOSS-Image, the model's
    * native shift, where the host's is 3).
    */
   defaults?: Values;

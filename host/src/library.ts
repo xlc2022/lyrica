@@ -186,6 +186,11 @@ const GGUF_SAMPLING: Record<FileSampling, string> = { temperature: "temp", topP:
 const CONFIG_SAMPLING: Record<FileSampling, string> = { temperature: "temperature", topP: "top_p", topK: "top_k", minP: "min_p", repeatPenalty: "repetition_penalty" };
 
 const SHARD = /-(\d{5})-of-(\d{5})\.gguf$/;
+/** The parts of a split GGUF among its folder's files, `name` one of them: the same name before the number, and the same total. */
+function partsOf(name: string, files: string[]): string[] {
+  const split = (f: string) => { const m = SHARD.exec(f); return m && `${f.slice(0, m.index)} ${m[2]}`; };
+  return files.filter((f) => split(f) === split(name));
+}
 
 const ggufs = (dir: string): string[] => {
   try {
@@ -383,12 +388,10 @@ function ggufModel(root: string, path: string, siblings: string[], tokens: (file
   const embedding = !rerank && pooling !== undefined && Number(pooling) !== 0;
   const plain = embedding || rerank;
   let size = statSync(path).size;
-  const shard = basename(path).match(SHARD);
   const shards = [path];
-  if (shard) {
-    const prefix = basename(path).slice(0, -shard[0].length);
-    for (const s of siblings) {
-      if (s === basename(path) || !s.startsWith(prefix) || !SHARD.test(s)) continue;
+  if (SHARD.test(path)) {
+    for (const s of partsOf(basename(path), siblings)) {
+      if (s === basename(path)) continue;
       size += statSync(join(dirname(path), s)).size;
       shards.push(join(dirname(path), s));
     }
@@ -928,12 +931,7 @@ export function scanTextModels(root: string, adapters?: Adapter[], resolve = (id
         const shard = e.match(SHARD);
         if (shard && shard[1] !== "00001") continue;
         // Split GGUF: only once every part is here.
-        if (shard) {
-          const prefix = e.slice(0, -shard[0].length);
-          const total = Number(shard[2]);
-          const present = entries.filter((x) => x.startsWith(prefix) && SHARD.test(x)).length;
-          if (present < total) continue;
-        }
+        if (shard && partsOf(e, entries).length < Number(shard[2])) continue;
         try {
           const model = ggufModel(root, path, entries, tokens, resolve, adapters);
           if (model) found.push(model);

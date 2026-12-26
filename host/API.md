@@ -653,6 +653,10 @@ embeddings and dictation receive neither parser.
   context fails the load with `503 model_unavailable`. A larger window
   leaves the requested budget unchanged.
 
+  A request to `engine: "strata"` without a `seed` gets a random one from
+  the host: Strata's own default is the same number each time, so a
+  regenerated answer would be nearly the same.
+
   On `engine: "strata"` the host accepts a placement on one GPU, context
   length, `kvCacheType` (`f16`, `q8_0` or `q4_1`, which is Strata's alone),
   `vision` (when it is not set: on if the GPU has room to read pictures, else
@@ -1217,7 +1221,9 @@ listed with the downloads (`source: "upload"`, no `url` or `repo`).
 - `POST /host/v1/uploads` `{ "name": "mine-Q4_K_M.gguf", "size": 30000000000, "folder"?: "nvme2" }`:
   answers `201` with a download in state `uploading` and its `received`
   bytes. Only `.gguf`, `.safetensors` and `.bin` names, with no folder, go
-  (`refused` otherwise); the file goes to `lyrica/upload/<name>`. Free space
+  (`refused` otherwise); the file goes to `lyrica/upload/<name>`, its ending
+  in small letters (`Mine.GGUF` is saved as `Mine.gguf`, as a download is),
+  since the scan and the servers look for that. Free space
   is checked for the whole file (`no_space`). Asking again with the same
   name and size while that upload is unfinished answers the same upload with
   what has arrived, so a browser that lost its place carries on from there.
@@ -1753,7 +1759,9 @@ and gives it to the other, and carries the files only it can get.
     copied instead.
   - `copy`: a GGUF or safetensors file the source has, to
     `lyrica/upload/<name>` (prefixed with 8 hex of its path when the name
-    is taken), listed in `copies` as `{ file, name, size, to }` for lyricad
+    is taken by a file here, or by another one on its way or that another
+    model waits for; one on its way with the same name and size is the same
+    file), listed in `copies` as `{ file, name, size, to }` for lyricad
     to carry ("Uploads").
   - `unavailable`: neither, with the `reason`; the recipe still names the
     file, so it is ready once someone puts it there.
@@ -1845,7 +1853,7 @@ the action is `invalid`.
   are; each replaces the recipe's for this job only, and a template or
   workflow without that setting ignores it and names it in `unused`. A
   setting neither the request nor the recipe gives takes the template's
-  default (Krea 2's `shift` 1.15), else the host's (`shift` 3). A host from
+  default (`shift` 1.15 for Krea 2, 5 for MOSS-Image), else the host's (`shift` 3). A host from
   before these four refuses them as unknown fields.
   `references` only for a template that takes them (otherwise `invalid`).
   FLUX.3 klein scales each to about one megapixel.
@@ -2079,7 +2087,9 @@ English).
 
 A photo stored on its side, with an Exif tag that says how to turn it, is
 turned upright first: `width`, `height`, the boxes, the crops and the
-lettered picture are all of the upright one. Lines are numbered from 1 in
+lettered picture are all of the upright one. A picture with transparency is
+laid on white first, or on black when what it shows is light, so its text
+stands out; the lettered picture has that ground too. Lines are numbered from 1 in
 reading order; `box` is x, y, width and height in pixels; `kind` is `text` or `sfx`. The server keeps the scan
 (the picture and what it found) in memory for 15 minutes, at most 8 at
 once, the oldest let go first.
@@ -2124,7 +2134,9 @@ line and how many characters, never them, and nothing is lettered: the
 scan goes back to where it stood before the call (or, once its history
 no longer reaches that far, is let go, and the refusal says to read
 again), and no other font stands in. Every such line is named in the one refusal, so
-one retry with them rewritten (a name romanised) letters the call. A scan the server no longer holds is `not_found`: read again.
+one retry with them rewritten (a name romanised) letters the call. A call
+that fails in another way, or whose client goes away before the answer,
+puts the scan back too. A scan the server no longer holds is `not_found`: read again.
 
 A server that restarted (a crash, or Docker restarting its container) has
 lost its device and its scans: the call it answers is `model_unavailable`

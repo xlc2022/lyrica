@@ -942,6 +942,10 @@ started again. It resumes from its partial file.
   downloads continue.
 - Downloads resume after a restart (a busy server or a broken connection
   keeps the partial file).
+- A link without a checksum starts from its first byte again when the file
+  behind it changed: another ETag, another date or another size.
+- When the drive of the models folder is full or cannot be written, the
+  download fails at once and says so. It keeps its partial file.
 - A failed download resumes when the same file is downloaded again while
   the failed one is still listed. It continues in the folder that holds its
   partial file and needs free space only for the missing bytes.
@@ -1268,7 +1272,8 @@ the Realism People LoRA of fal (0.12 GiB).
 - The host puts its trigger word r34l1sm at the start of each prompt.
 
 **Clip length.** The w6a8 and w4a8 video starters make one clip of a
-maximum of 5 s (`longestSeconds`). A chained clip causes a 30 GB host to
+maximum of 5 s (`longestSeconds`). So does a recipe that a scan makes from
+their files. A chained clip causes a 30 GB host to
 have no memory left.
 
 **Licence.** The community files say Apache 2.0. But as H3 derivatives they
@@ -1346,7 +1351,8 @@ a maximum of three references (`flux3-klein` template, ComfyUI only).
 - **MOSS-Image** (Apache 2.0, the 5B of OpenMOSS with a Qwen3.5 9B encoder
   and the small VAE of FLUX.2) has two starters on the `moss-image`
   templates. One creates (with layer-skip guidance on layer 22, as the
-  template of ComfyUI does). The other edits through a community edit LoRA
+  template of ComfyUI does, and the shift of 5 that ComfyUI gives the model).
+  The other edits through a community edit LoRA
   whose author states no licence.
 - **Realism by Stable Yogi Moss v2** is a Civitai fine-tune of MOSS-Image
   (INT4-ConvRot, 3.6 GB; no commercial use, credit asked). It is on the
@@ -1426,6 +1432,8 @@ stopped long extends.
 - The uploads of a job are overwritten with a blank image after the job.
   `gate.py` empties those folders each time that it starts or stops
   ComfyUI. Thus a crash in the middle of a job also leaves no photo.
+- After a crash, `gate.py` starts ComfyUI again. The next job waits a
+  maximum of 5 minutes for it.
 
 #### One ComfyUI for each image GPU
 
