@@ -427,8 +427,10 @@ function delimiter(command: string, at: number): { word: string; tabs: boolean; 
  */
 function scan(command: string, into: Reading, depth: number, options: { from?: number; sub?: boolean; body?: boolean; segments?: Segment[] } = {}): { end: number; open: number; flawed: boolean } {
   if (depth > DEPTH_LIMIT || into.work.left <= 0) { into.work.cut = true; return { end: command.length, open: -1, flawed: true }; }
+  // A text is taken off the count before it is read, so what it holds is counted with it already gone; a substitution, whose end isn't known yet, after.
+  if (!options.sub) into.work.left -= 1 + command.length;
   const read = scanLine(command, into, depth, options);
-  into.work.left -= 1 + read.end - (options.from ?? 0);
+  if (options.sub) into.work.left -= 1 + read.end - (options.from ?? 0);
   return read;
 }
 
@@ -456,14 +458,17 @@ function scanLine(command: string, into: Reading, depth: number, { from = 0, sub
   // `ended`: an operator ended the reader's pipeline, so a later `|` isn't its own, unless it closes a group around it.
   const heredocs: { word: string; tabs: boolean; quoted: boolean; reader: string[]; from: number; to?: number; piped?: boolean; ended?: boolean }[] = [];
   const regroup = () => { for (const h of heredocs) { h.ended = false; h.to = undefined; } };
+  // Whether the first `n` words only lead to a command (`if`, `!`): how many do is kept, so a long run of them is read once.
+  let led = 0;
+  const onlyLeads = (n = words.length) => { while (led < n && LEADS.has(words[led]!)) led++; return led >= n; };
   const flushWord = () => {
     const keyword = !literal, empty = literal && !word;
     begun = literal = false;
     if (empty) words.push("");
     if (!word) return;
-    if (keyword && word === "case" && !pattern && groups.at(-1) !== "array" && words.every((w) => LEADS.has(w))) { groups.push("case"); if (math) math.sure = false; }
+    if (keyword && word === "case" && !pattern && groups.at(-1) !== "array" && onlyLeads()) { groups.push("case"); if (math) math.sure = false; }
     else if (keyword && word === "esac" && !bracketed && groups.at(-1) === "case" && !words.length) { groups.pop(); pattern = false; }
-    else if (keyword && word === "in" && groups.at(-1) === "case" && !pattern && words.at(-2) === "case" && words.slice(0, -2).every((w) => LEADS.has(w))) {
+    else if (keyword && word === "in" && groups.at(-1) === "case" && !pattern && words.at(-2) === "case" && onlyLeads(words.length - 2)) {
       words.push(word); word = "";
       flush(); pattern = true; return;
     }
@@ -479,7 +484,7 @@ function scanLine(command: string, into: Reading, depth: number, { from = 0, sub
   const flush = (by = "") => {
     flushWord();
     if (!words.length) return;
-    const current = words; words = [];
+    const current = words; words = []; led = 0;
     // A pattern is one word up to `|` or `)`; anything else here isn't one, and is read as a command.
     if (pattern) { if (current.length === 1 && /^[|()]$/.test(by)) return; pattern = false; }
     // An array's elements (`files=(a b)`) run nothing.
@@ -629,7 +634,7 @@ function scanLine(command: string, into: Reading, depth: number, { from = 0, sub
     }
     if (/[;&|\n()]/.test(ch)) {
       const loop = words[0] === "for";
-      const doubled = ch === "(" && command[i + 1] === "(" && !word && (loop || words.every((w) => LEADS.has(w)));
+      const doubled = ch === "(" && command[i + 1] === "(" && !word && (loop || onlyLeads());
       const array = ch === "(" && !literal && !arithmetic && !pattern && word.endsWith("=") && assigns(word);
       const leading = ch === "(" && pattern && !word && !words.length && groups.at(-1) === "case";
       const processed = ch === "(" && redirect === i - 1;
