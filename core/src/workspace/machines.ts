@@ -132,15 +132,17 @@ export const SUSPECT_COMMANDS: readonly SuspectCommand[] = [
 ];
 
 /** Words that only run what follows them, the shell's own keywords among them (`then rm -rf x`). */
-const PREFIXES = new Set(["if", "then", "else", "elif", "while", "until", "do", "!", "sudo", "doas", "env", "nohup", "exec", "command", "time", "nice", "ionice", "builtin", "timeout", "xargs", "stdbuf", "chroot", "ld.so"]);
+const PREFIXES = new Set(["if", "then", "else", "elif", "while", "until", "do", "!", "sudo", "doas", "env", "nohup", "exec", "command", "time", "nice", "ionice", "builtin", "timeout", "xargs", "stdbuf", "chroot", "setsid", "flock", "coproc", "ld.so"]);
+/** Wrappers whose first plain word is theirs, not the program: chroot's folder, timeout's duration, flock's file. */
+const TAKES_WORD = new Set(["chroot", "timeout", "flock"]);
 /** The dynamic loader run by hand (`ld-linux-x86-64.so.2 --library-path … prog`): a wrapper that runs the program after its options. */
 export const LOADER = /^ld(?:64|-[\w.-]+)?\.so(?:\.\d+)*$/;
 /** Their flags that take the next word as a value (`sudo -u root`, `nice -n 5`, `timeout -s KILL`). */
 const VALUE_FLAGS: Record<string, string[]> = {
   sudo: ["-u", "-g", "-h", "-p", "-C", "-U", "-D", "-R", "-T", "-r", "-t", "--user", "--group", "--host", "--prompt", "--close-from", "--other-user", "--chdir", "--chroot", "--command-timeout", "--role", "--type"],
   doas: ["-u", "-C"], nice: ["-n", "--adjustment"], ionice: ["-c", "-n", "-p", "--class", "--classdata", "--pid"], timeout: ["-s", "-k", "--signal", "--kill-after"],
-  xargs: ["-I", "-P", "-L", "-d", "-n", "-s", "-a", "--max-procs", "--delimiter", "--max-args", "--max-chars", "--arg-file"], env: ["-u", "-C", "-S", "--unset", "--chdir", "--split-string"],
-  stdbuf: ["-i", "-o", "-e", "--input", "--output", "--error"], exec: ["-a"], time: ["-f", "-o", "--format", "--output"], chroot: ["--userspec", "--groups"],
+  xargs: ["-I", "-P", "-L", "-d", "-n", "-s", "-a", "--max-procs", "--delimiter", "--max-args", "--max-chars", "--arg-file", "-E"], env: ["-u", "-C", "-S", "--unset", "--chdir", "--split-string"],
+  stdbuf: ["-i", "-o", "-e", "--input", "--output", "--error"], exec: ["-a"], time: ["-f", "-o", "--format", "--output"], chroot: ["--userspec", "--groups"], flock: ["-w", "--timeout", "-E", "--conflict-exit-code"],
   "ld.so": ["--library-path", "--preload", "--audit", "--argv0", "--inhibit-rpath", "--glibc-hwcaps-prepend", "--glibc-hwcaps-mask"],
 };
 /** Whether a wrapper's flag takes the next word: one of its VALUE_FLAGS, or a group of short ones ending in one (`sudo -iu root`; in `-uroot` the rest is the value). */
@@ -200,7 +202,9 @@ export function shellLines(words: string[]): { lines: string[]; sure: boolean } 
   return { lines, sure: script && !guessed };
 }
 
-const assigns = (w: string) => /^[A-Za-z_][A-Za-z0-9_]*=/.test(w);
+/** The name an assignment sets: `NAME=…`, `NAME+=…`, `NAME[…]=…`; undefined for any other word. */
+export const assignedName = (w: string): string | undefined => /^([A-Za-z_][A-Za-z0-9_]*)(?:\[(?:[^[\]]|\[[^[\]]*\])*\])?\+?=/.exec(w)?.[1];
+const assigns = (w: string) => assignedName(w) !== undefined;
 /** Words that make a line more than straight-through commands. */
 const KEYWORDS = new Set(["if", "then", "else", "elif", "fi", "while", "until", "do", "done", "case", "esac", "for", "select", "function", "coproc", "!", "[[", "]]"]);
 /** Names bash sets or reads itself, so a value given on the line isn't what a later `$NAME` gives (or changes how words split and programs are found). */
@@ -208,22 +212,23 @@ const SPECIAL = /^(?:BASH\w*|UID|EUID|PPID|SHELLOPTS|RANDOM|SRANDOM|SECONDS|LINE
 
 /**
  * A command line's simple commands, each as words with quotes removed and the
- * program's path dropped (after any leading assignments). A `$NAME` or
+ * program's path dropped (after any leading assignments and redirections). A `$NAME` or
  * `${NAME}` is replaced with its value when the line plainly sets it first
  * (`L=/path; "$L" --version`), as in {@link knownValues}.
  */
 export function simpleCommands(command: string): string[][] {
   const values = knownValues(command);
   const known = new Map<string, string>();
-  return parse(command).map((parsed) => {
+  return parse(command).commands.map((parsed) => {
     let words = parsed;
     if (values.size) {
       words = parsed.map((w) => w.replace(/\$(?:\{([A-Za-z_][A-Za-z0-9_]*)\}|([A-Za-z_][A-Za-z0-9_]*))/g, (ref, a, b) => known.get(a ?? b) ?? ref));
       // An assignment on its own sets the name for what comes after it on the line.
       if (words.every(assigns)) for (const w of words) { const name = w.slice(0, w.indexOf("=")); if (values.has(name)) known.set(name, values.get(name)!); }
     }
-    const at = words.findIndex((w) => !assigns(w));
-    return at < 0 ? words : words.map((w, i) => (i === at ? posix.basename(w) : w));
+    let at = 0;
+    for (let n; at < words.length && (n = redirection(words[at]!) || (assigns(words[at]!) ? 1 : 0)); at += n);
+    return at >= words.length ? words : words.map((w, i) => (i === at ? posix.basename(w) : w));
   });
 }
 
@@ -242,7 +247,7 @@ export function knownValues(command: string): Map<string, string> {
   const values = new Map<string, string>();
   const rest = command.replace(/\$\{[A-Za-z_][A-Za-z0-9_]*\}/g, "").replace(/(?<!\d)\d*>&\d+|&>>?/g, "");
   if (/[|&(){}`'\\#]|<</.test(rest)) return values;
-  const parsed = parse(command);
+  const parsed = parse(command).commands;
   if (parsed.some((words) => words.some((w) => KEYWORDS.has(w) || SHELLS.has(posix.basename(w)) || FIND_RUNS.has(w)))) return values;
   // Where each name stands but as `$NAME` or `${NAME}`, or -1 when it does more than once: read in one pass, not one for each assignment.
   const uses = new Map<string, number>();
@@ -263,11 +268,44 @@ const FIND_RUNS = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 
 /** Programs whose input is plainly not shell: a here-document only they read is data or their own code, not commands. */
 const READS_INPUT = /^(?:python[\d.]*|node|perl|ruby|jq|cat|tee)$/;
+/** Those that hand their input on as it is, so what follows them in a pipeline reads it. */
+const HANDS_ON = /^(?:cat|tee)$/;
+/** Programs that only filter or show what another one prints: in a pipeline after `python3 <<EOF` none of them can run it. */
+const FILTERS = /^(?:python[\d.]*|node|perl|ruby|jq|cat|tee|head|tail|grep|egrep|fgrep|rg|wc|sort|uniq|cut|tr|sed|awk|column|nl|fold|less)$/;
+
+/** ssh's options that take the next word, before the host. */
+const SSH_VALUE_OPTION = /^-[46AaCfGgKkMNnqsTtVvXxYy]*[BbcDEeFIiJLlmOoPpQRSWw]$/;
+/** A command quoted for something else to run: on another machine, as another user, or by a trap when the shell ends or gets a signal. */
+export interface QuotedCommand { words: string[]; trap: boolean }
+/**
+ * The lines a command hands on, quoted, for something other than a shell on the line to run: `ssh HOST '…'`,
+ * `su USER -c '…'` and `runuser`, `env -S '…'`, `flock FILE -c '…'`, `trap '…' EXIT`.
+ */
+function quotedLines(words: string[]): { line: string; trap: boolean }[] {
+  const lines: { line: string; trap: boolean }[] = [];
+  const add = (line: string | undefined, trap = false) => { if (line) lines.push({ line, trap }); };
+  const run = unwrapped(words), before = words.slice(0, words.length - run.length).map((w) => posix.basename(w));
+  const after = (from: number, flag: RegExp) => { const at = words.findIndex((w, i) => i > from && flag.test(w)); return at < 0 ? undefined : words[at]!.startsWith("--") && words[at]!.includes("=") ? words[at]!.slice(words[at]!.indexOf("=") + 1) : words[at + 1]; };
+  const env = before.indexOf("env"), flock = before.indexOf("flock");
+  // env puts the words after the text behind it.
+  const split = env < 0 ? -1 : words.findIndex((w, i) => i > env && i < before.length && /^(?:-[A-Za-z]*S|--split-string)/.test(w));
+  if (split >= 0) { const attached = /^(?:-[A-Za-z]*S|--split-string=)(.+)$/s.exec(words[split]!); add([...attached ? [attached[1]!] : [], ...words.slice(split + 1)].join(" ")); }
+  if (flock >= 0) add(after(flock, /^(?:-c|--command)$/));
+  if (run[0] === "su" || run[0] === "runuser") add(after(before.length, /^(?:-[A-Za-z]*c|--command(?:=.*)?)$/));
+  if (run[0] === "trap") { const line = run[1] === "--" ? run[2] : run[1]; if (!line?.startsWith("-")) add(line, true); }
+  if (run[0] === "ssh") {
+    let i = 1;
+    while (i < run.length && run[i]!.startsWith("-")) i += SSH_VALUE_OPTION.test(run[i]!) ? 2 : 1;
+    add(run.slice(i + 1).join(" "));
+  }
+  return lines;
+}
 
 // An unquoted `{` or `}` inside a word, marked so brace expansion can tell it from a quoted one.
 const OPEN = "\u0001", CLOSE = "\u0002";
-/** How many words one word's brace expansion may make before the line counts as opaque. */
+/** How many words one word's brace expansion may make, and how many braces it may open, before the line counts as opaque. */
 const BRACE_LIMIT = 256;
+const BRACES_OPEN = 64;
 
 /** A `{a..e}` or `{1..9..2}` sequence's words, `undefined` if it isn't one, or `null` if it makes too many. */
 function sequence(inner: string): string[] | null | undefined {
@@ -311,6 +349,13 @@ function expand(word: string, out: string[]): boolean {
 
 /** How deep substitutions, nested shells and here-documents are followed before the rest counts as unread. */
 const DEPTH_LIMIT = 50;
+/** How many characters a line's scans may read in all before the rest counts as unread: nested text is read again at each level. */
+const workLimit = (command: string) => 65536 + 2 * command.length;
+/** How many here-documents one line may open before it counts as unread. */
+const HEREDOC_LIMIT = 64;
+/** What one `parse` fills: the commands, those quoted for something else to run, and how many characters it may still read. */
+interface Reading { commands: string[][]; quoted: QuotedCommand[]; left: number }
+const reading = (command: string): Reading => ({ commands: [], quoted: [], left: workLimit(command) });
 /** Stands for text `parse` couldn't read as commands (a quote left open, nesting too deep): opaque, and suspect. */
 export const UNREAD = "$unread";
 /** Words a simple command may follow without its first word losing its place (`then case …`). */
@@ -380,41 +425,78 @@ function delimiter(command: string, at: number): { word: string; tabs: boolean; 
  * quote or substitution was left open (or a part of it was too deep), so the words may not be the ones bash runs; with a
  * quote open, `open` is where the text it hides starts.
  */
-function scan(command: string, out: string[][], depth: number, { from = 0, sub = false, body = false, segments }: { from?: number; sub?: boolean; body?: boolean; segments?: Segment[] } = {}): { end: number; open: number; flawed: boolean } {
-  if (depth > DEPTH_LIMIT) { out.push([UNREAD]); return { end: command.length, open: -1, flawed: true }; }
+function scan(command: string, into: Reading, depth: number, options: { from?: number; sub?: boolean; body?: boolean; segments?: Segment[] } = {}): { end: number; open: number; flawed: boolean } {
+  if (depth > DEPTH_LIMIT || into.left <= 0) { into.commands.push([UNREAD]); return { end: command.length, open: -1, flawed: true }; }
+  const read = scanLine(command, into, depth, options);
+  into.left -= 1 + read.end - (options.from ?? 0);
+  return read;
+}
+
+function scanLine(command: string, into: Reading, depth: number, { from = 0, sub = false, body = false, segments }: { from?: number; sub?: boolean; body?: boolean; segments?: Segment[] } = {}): { end: number; open: number; flawed: boolean } {
+  const out = into.commands;
   let words: string[] = [], word = "", flawed = false, open = -1, start = from;
   // A word has begun, even an empty one (`''#x`): a `#` in it is no comment.
   let begun = false;
+  // Part of the word is quoted: it is no keyword, and an empty one (`''`) is still a word.
+  let literal = false;
   // Unquoted `${…}` left open: a `#` inside one is part of the word, not a comment, even after a blank.
   let params = 0;
   // Where the last unquoted `<` or `>` stood: a `&` or `|` right after it belongs to the redirection.
   let redirect = -2;
   const quotes: Quote[] = body ? ["body"] : [];
-  const enter = (quote: Quote, at: number) => { if (!quotes.length) open = at; quotes.push(quote); begun = true; };
+  const enter = (quote: Quote, at: number) => { if (!quotes.length) open = at; quotes.push(quote); begun = true; if (quote === "'" || quote === '"') literal = true; };
   // Open groups and `case`s, so a substitution ends at its own `)`; `((` is arithmetic, with no here-document in it.
-  const groups: ("(" | "((" | "case")[] = [];
+  const groups: ("(" | "((" | "case" | "array")[] = [];
   let arithmetic = 0;
-  const heredocs: { word: string; tabs: boolean; quoted: boolean; reader: string[]; piped?: boolean }[] = [];
+  // The outermost `((` or `$((`: where it stands in `groups`, the commands read in it, and where the `(` right inside it
+  // closed. `((` also opens two subshells, so what it holds is dropped only once `))` shows it is arithmetic.
+  let math: { at: number; first: number; made: Set<string[]>; inner: number; sure: boolean; loop: boolean } | undefined;
+  // In a `case`, where a pattern stands: after `in`, and after `;;`, `;&` or `;;&`. It runs nothing.
+  let pattern = false, bracketed = false, semicolon = -2;
+  // `ended`: an operator ended the reader's pipeline, so a later `|` isn't its own, unless it closes a group around it.
+  const heredocs: { word: string; tabs: boolean; quoted: boolean; reader: string[]; from: number; to?: number; piped?: boolean; ended?: boolean }[] = [];
+  const regroup = () => { for (const h of heredocs) { h.ended = false; h.to = undefined; } };
   const flushWord = () => {
-    begun = false;
+    const keyword = !literal, empty = literal && !word;
+    begun = literal = false;
+    if (empty) words.push("");
     if (!word) return;
-    if (word === "case" && words.every((w) => LEADS.has(w))) groups.push("case");
-    else if (word === "esac" && groups.at(-1) === "case" && (!words.length || words.at(-1) === "in")) groups.pop();
-    const made: string[] = [];
-    // Too many words to read is an opaque part, which asks while any Forbid rule exists.
-    if (!expand(word, made)) { out.push(["$braces"]); made.splice(0, made.length, word); }
-    for (const w of made) { const plain = w.replaceAll(OPEN, "{").replaceAll(CLOSE, "}"); if (plain) words.push(plain); }
+    if (keyword && word === "case" && !pattern && groups.at(-1) !== "array" && words.every((w) => LEADS.has(w))) { groups.push("case"); if (math) math.sure = false; }
+    else if (keyword && word === "esac" && !bracketed && groups.at(-1) === "case" && !words.length) { groups.pop(); pattern = false; }
+    else if (keyword && word === "in" && groups.at(-1) === "case" && !pattern && words.at(-2) === "case" && words.slice(0, -2).every((w) => LEADS.has(w))) {
+      words.push(word); word = "";
+      flush(); pattern = true; return;
+    }
+    if (word.includes(OPEN)) {
+      const made: string[] = [];
+      // Too many words to read is an opaque part, which asks while any Forbid rule exists.
+      if (word.split(OPEN, BRACES_OPEN + 2).length > BRACES_OPEN + 1 || !expand(word, made)) { out.push(["$braces"]); made.splice(0, made.length, word); }
+      for (const w of made) { const plain = w.replaceAll(OPEN, "{").replaceAll(CLOSE, "}"); if (plain) words.push(plain); }
+    } else words.push(word.includes(CLOSE) ? word.replaceAll(CLOSE, "}") : word);
     word = "";
   };
-  const flush = () => {
+  /** Ends a simple command at the operator `by`. */
+  const flush = (by = "") => {
     flushWord();
     if (!words.length) return;
     const current = words; words = [];
+    // A pattern is one word up to `|` or `)`; anything else here isn't one, and is read as a command.
+    if (pattern) { if (current.length === 1 && /^[|()]$/.test(by)) return; pattern = false; }
+    // An array's elements (`files=(a b)`) run nothing.
+    if (groups.at(-1) === "array" && (by === "\n" || by === ")")) return;
+    if (current[0] === "done" || current[0] === "fi" || current[0] === "esac") regroup();
     out.push(current);
+    math?.made.add(current);
+    for (const { line, trap } of quotedLines(current)) {
+      const inner: Reading = { ...into, commands: [] };
+      scan(line, inner, depth + 1);
+      into.left = inner.left;
+      into.quoted.push(...inner.commands.map((words) => ({ words, trap })));
+    }
     const shellAt = (words: string[]) => words.findIndex(w => SHELLS.has(posix.basename(w)));
     const readShell = (words: string[]) => {
       const { lines, sure } = shellLines(words);
-      for (const line of lines) if (scan(line, out, depth + 1).flawed && sure) flawed = true;
+      for (const line of lines) if (scan(line, into, depth + 1).flawed && sure) flawed = true;
     };
     const first = shellAt(current);
     if (first >= 0) readShell(current.slice(first));
@@ -435,7 +517,7 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
       const next = command[++i];
       // Bash removes a backslash and the newline after it: the word, or the line, goes on.
       if (next === "\n") { if (redirect === i - 2) redirect = i; continue; }
-      begun = true;
+      begun = literal = true;
       // In double quotes a backslash stays, but before the characters it escapes there.
       word += !quote || next === undefined || /[$`"\\]/.test(next) ? next ?? "" : `\\${next}`;
       continue;
@@ -446,6 +528,7 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
     // (`# it's built`) would otherwise open a quote that hides the next lines' commands. Only where a word starts,
     // and outside an open `${`, as bash reads it: `''#x`, `a#b`, `$#`, `${#x}` and `${x:-a #b}` are words.
     if (!quote && ch === "#" && !word && !begun && !params) {
+      if (math) math.sure = false;
       const nl = command.indexOf("\n", i);
       i = (nl < 0 ? command.length : nl) - 1; continue;
     }
@@ -455,13 +538,13 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
       while (end < command.length && command[end] !== "`") end += command[end] === "\\" ? 2 : 1;
       // Bash takes one level of backslashes off before it reads the commands.
       const inner = command.slice(i + 1, end).replace(quote === '"' ? /\\([$`"\\])/g : /\\([$`\\])/g, "$1");
-      if (scan(inner, out, depth + 1).flawed || end >= command.length) flawed = true;
+      if (scan(inner, into, depth + 1).flawed || end >= command.length) flawed = true;
       word += "$substitution"; i = end; continue;
     }
     if (ch === "$") {
       const next = command[i + 1];
       if (next === "(") {
-        const inner = scan(command, out, depth + 1, { from: i + 2, sub: true });
+        const inner = scan(command, into, depth + 1, { from: i + 2, sub: true });
         if (inner.flawed) flawed = true;
         // Left open, it took the rest of the line, and what it couldn't read of it.
         if (inner.end >= command.length) { word += "$substitution"; flush(); segments?.push([start, command.length, command.length]); return { ...inner, flawed: true }; }
@@ -479,7 +562,7 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
       if (next === "'" && !quote) {
         const text = ansiQuoted(command, i + 2);
         if (!text) { enter("'", i++); continue; }
-        begun = true; word += text.value; i = text.end; continue;
+        begun = literal = true; word += text.value; i = text.end; continue;
       }
       word += ch;
       if (next === "$") { word += next; i++; }
@@ -492,10 +575,11 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
       if (params || arithmetic) { word += "<<"; i++; continue; }
       if (command[i + 2] === "<") { flushWord(); word = "<<<"; i += 2; continue; }
       const found = delimiter(command, i);
-      if (found) { flushWord(); heredocs.push({ ...found, reader: words }); i = found.end - 1; continue; }
+      if (found && heredocs.length >= HEREDOC_LIMIT) flawed = true;
+      else if (found) { flushWord(); heredocs.push({ ...found, reader: words, from: out.length }); i = found.end - 1; continue; }
     }
     if (ch === "\n" && heredocs.length) {
-      flush();
+      flush(ch);
       let at = i + 1;
       for (const h of heredocs.splice(0)) {
         const first = at;
@@ -519,10 +603,11 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
         }
         const text = command.slice(first, end), reader = unwrapped(h.reader)[0] ?? "";
         // The body is commands unless its reader is plainly not a shell and nothing later in a pipeline could run it.
-        if (!h.piped && READS_INPUT.test(reader)) { if (!h.quoted && scan(text, out, depth + 1, { body: true }).flawed) flawed = true; continue; }
-        const read = scan(text, out, depth + 1);
+        const handed = h.piped && (HANDS_ON.test(reader) || !out.slice(h.from, h.to).every((c) => FILTERS.test(unwrapped(c)[0] ?? "")));
+        if (!handed && READS_INPUT.test(reader)) { if (!h.quoted && scan(text, into, depth + 1, { body: true }).flawed) flawed = true; continue; }
+        const read = scan(text, into, depth + 1);
         // Any other reader's body is often prose: an apostrophe in it hides no substitution, which still runs.
-        if (!h.quoted && read.open >= 0) scan(text.slice(read.open), out, depth + 1, { body: true });
+        if (!h.quoted && read.open >= 0) scan(text.slice(read.open), into, depth + 1, { body: true });
         if (read.flawed && SHELLS.has(reader)) flawed = true;
       }
       if (!params) { segments?.push([start, at, i]); start = at; }
@@ -536,29 +621,47 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
       if (redirect !== i - 1 && word !== "&" && !/^\d{1,9}$/.test(word)) flushWord();
       word += ch; redirect = i; continue;
     }
-    // A pipe or process substitution after a here-document could hand its body to a shell.
-    if (ch === "|" || (ch === "(" && redirect === i - 1)) for (let h = heredocs.length - 1; h >= 0 && !heredocs[h]!.piped; h--) heredocs[h]!.piped = true;
     // `{` and `}` group commands only as words of their own; inside a word they are brace expansion, as in `r{m,}`.
-    if (ch === "{") { if (!word && !begun && (i + 1 >= command.length || /\s/.test(command[i + 1]!))) { flush(); cut(i); } else word += OPEN; continue; }
+    if (ch === "{") { if (!word && !begun && (i + 1 >= command.length || /\s/.test(command[i + 1]!))) { flush(ch); cut(i); } else word += OPEN; continue; }
     if (ch === "}") {
-      if (!word && (params || !begun)) { flush(); cut(i); begun = true; } else word += CLOSE;
+      if (!word && (params || !begun)) { flush(ch); if (!params) regroup(); cut(i); begun = true; } else word += CLOSE;
       if (params) params--;
       continue;
     }
     if (/[;&|\n()]/.test(ch)) {
-      const math = ch === "(" && command[i + 1] === "(" && !word && (words[0] === "for" || words.every((w) => LEADS.has(w)));
-      flush();
-      if (!params && ch === "(") {
-        const group = math || (sub && i === from) ? "((" : "(";
+      const loop = words[0] === "for";
+      const doubled = ch === "(" && command[i + 1] === "(" && !word && (loop || words.every((w) => LEADS.has(w)));
+      const array = ch === "(" && !literal && !arithmetic && !pattern && word.endsWith("=") && assigns(word);
+      const leading = ch === "(" && pattern && !word && !words.length && groups.at(-1) === "case";
+      const processed = ch === "(" && redirect === i - 1;
+      flush(ch);
+      // A pattern may have a `(` before it (`(esac)`), where `esac` is a pattern too.
+      bracketed = leading;
+      // A pipe or process substitution after a here-document, in its own pipeline, could hand its body to a shell.
+      if ((ch === "|" && command[i + 1] !== "|" && command[i - 1] !== "|") || processed) for (const h of heredocs) if (!h.ended) h.piped = true;
+      if (ch === ";" || ch === "\n") { if (math && !(math.loop && ch === ";")) math.sure = false; }
+      if (!params && groups.at(-1) === "case" && semicolon === i - 1 && (ch === ";" || ch === "&")) pattern = true;
+      if (ch === ";" || (ch === "&" && semicolon === i - 1)) semicolon = i;
+      // `|&` is a pipe; any other `;`, `&`, `&&` or `||` ends the pipeline.
+      if (ch === ";" || (ch === "&" && command[i - 1] !== "|") || (ch === "|" && command[i + 1] === "|")) for (const h of heredocs) if (!h.ended) { h.ended = true; h.to = out.length; }
+      if (!params && ch === "(" && !leading) {
+        const own = sub && i === from, group = doubled || own ? "((" : array ? "array" : "(";
+        if (group === "((" && !arithmetic++) math = { at: groups.length, first: out.length, made: new Set(), inner: own ? -2 : -1, sure: true, loop };
         groups.push(group);
-        if (group === "((") arithmetic++;
       }
       if (!params && ch === ")") {
         const group = groups.at(-1);
         if (!group && sub) return { end: i, open: -1, flawed };
         // In a `case` it ends a pattern.
-        if (group !== "case") groups.pop();
+        if (group === "case") pattern = false; else groups.pop();
+        regroup();
         if (group === "((") arithmetic--;
+        if (math && groups.length === math.at + 1 && group !== "case" && math.inner === -1) math.inner = i;
+        if (math && group !== "case" && groups.length === math.at) {
+          // `$((` closes at `))`, `((` where the `(` right inside it closed just before.
+          if (math.sure && (math.inner === -2 ? command[i + 1] === ")" : math.inner === i - 1)) { const { first, made } = math; for (const c of out.splice(first)) if (!made.has(c)) out.push(c); }
+          math = undefined;
+        }
       }
       cut(i); continue;
     }
@@ -571,10 +674,15 @@ function scan(command: string, out: string[][], depth: number, { from = 0, sub =
   return { end: command.length, open: hides ? open : -1, flawed: flawed || sub || hides };
 }
 
-function parse(command: string): string[][] {
-  const out: string[][] = [];
-  if (scan(command, out, 0).flawed) out.push([UNREAD]);
-  return out;
+function parse(command: string): Reading {
+  const into = reading(command);
+  if (scan(command, into, 0).flawed) into.commands.push([UNREAD]);
+  return into;
+}
+
+/** The commands a line hands on quoted (`quotedLines`), each as `simpleCommands` gives them: checked for what they do, never opaque. */
+export function quotedCommands(command: string): QuotedCommand[] {
+  return parse(command).quoted.filter(({ words }) => words[0] !== UNREAD);
 }
 
 /**
@@ -584,24 +692,37 @@ function parse(command: string): string[][] {
  */
 export function segments(command: string): Segment[] {
   const out: Segment[] = [];
-  scan(command, [], 0, { segments: out });
+  scan(command, reading(command), 0, { segments: out });
   return out;
 }
 
-/** A simple command without its wrappers (`sudo -u root`, `env X=1`, `timeout 5`), its program's path dropped. */
+/** How many words a redirection at `w` takes: one (`2>/dev/null`, `2>&1`), two with its file apart (`> log`), or 0 when `w` isn't one. */
+export function redirection(w: string): number {
+  const m = /^(?:\d{0,9}|&)(?:<<<|<>|<&|>&|>>|>\||<|>)/.exec(w);
+  return !m ? 0 : m[0].length === w.length ? 2 : 1;
+}
+/** A command's words without its redirections, wherever they stand. */
+function unredirected(words: string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < words.length;) { const n = redirection(words[i]!); if (!n) out.push(words[i]!); i += n || 1; }
+  return out;
+}
+
+/** A simple command without what stands before its program (redirections, assignments, `sudo -u root`, `env X=1`, `timeout 5`), its program's path dropped. */
 export function unwrapped(parsed: string[]): string[] {
-  const words = [...parsed];
-  let wrapper = "", root = false;
-  while (words.length) {
-    const w = words[0]!;
-    // chroot's first plain word is the folder it moves to, not the program.
-    if (root && !w.startsWith("-")) { root = false; words.shift(); continue; }
+  let wrapper = "", own = false, at = 0;
+  while (at < parsed.length) {
+    const w = parsed[at]!;
+    const redirected = redirection(w);
+    if (redirected) { at += redirected; continue; }
+    if (own && !w.startsWith("-")) { own = false; at++; continue; }
     const name = LOADER.test(posix.basename(w)) ? "ld.so" : posix.basename(w);
-    if (PREFIXES.has(name)) { wrapper = name; root = name === "chroot"; words.shift(); continue; }
-    if (w.startsWith("-")) { words.shift(); if (takesNext(wrapper, w)) words.shift(); continue; }
-    if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(w) || (wrapper === "timeout" && /^\d/.test(w))) { words.shift(); continue; }
+    if (PREFIXES.has(name)) { wrapper = name; own = TAKES_WORD.has(name); at++; continue; }
+    if (w.startsWith("-")) { at += takesNext(wrapper, w) ? 2 : 1; continue; }
+    if (assigns(w)) { at++; continue; }
     break;
   }
+  const words = parsed.slice(at);
   if (words.length) words[0] = posix.basename(words[0]!);
   return words;
 }
@@ -611,8 +732,12 @@ function movedTo(cwd: string | undefined, target: string | undefined): string | 
   if (target === undefined) return "~";
   if (target.startsWith("/") || /^(?:~|\$HOME|\$\{HOME\})(?:\/|$)/.test(target)) return target;
   if (target === "-" || target.includes("$") || !cwd) return undefined;
-  return posix.join(cwd, target);
+  return joined(cwd, target);
 }
+
+/** No path is longer (Linux's PATH_MAX), so a line of thousands of `cd`s stays quick to read. */
+const PATH_LIMIT = 4096;
+const joined = (from: string, to: string): string | undefined => from.length + to.length > PATH_LIMIT ? undefined : posix.join(from, to);
 
 /**
  * The warning for a suspect command, or undefined. On a machine every rule
@@ -628,15 +753,24 @@ export function suspectCommand(command: string, where: SuspectWhere = "machine")
   let cwd: string | undefined;
   for (const parsed of simpleCommands(command)) {
     if (parsed[0] === UNREAD) return "Part of this command can't be read, such as text after a quote left open, so it isn't checked for deletes.";
-    const words = unwrapped(parsed);
+    const words = unwrapped(unredirected(parsed));
     if (!words.length) continue;
     if (words[0] === "cd" || words[0] === "pushd") { cwd = movedTo(cwd, args(words)[0]); continue; }
-    const seen = words[0] === "rm" && cwd ? words.map((w, i) => (i && !w.startsWith("-") && !w.startsWith("/") && !w.startsWith("~") && !w.startsWith("$") ? posix.join(cwd!, w) : w)) : words;
+    const seen = words[0] === "rm" && cwd ? words.map((w, i) => (i && w && !w.startsWith("-") && !w.startsWith("/") && !w.startsWith("~") && !w.startsWith("$") ? posix.join(cwd!, w) : w)) : words;
     const hit = rules.find((s) => s.test(seen));
+    if (hit) return hit.warning;
+  }
+  for (const { words: parsed, trap } of quotedCommands(command)) {
+    const words = unwrapped(unredirected(parsed));
+    if (!words.length || (trap && words[0] === "rm" && args(words).every((w) => TEMPORARY.test(w)))) continue;
+    const hit = rules.find((s) => s.test(words));
     if (hit) return hit.warning;
   }
   return undefined;
 }
+
+/** What a script's own cleanup deletes when it ends (`trap 'rm -rf "$tmp"' EXIT`): a folder it named in a variable, or one under /tmp. */
+const TEMPORARY = /^(?:\$(?:\{(?!HOME\}|PWD\}|OLDPWD\})\w+\}|(?!(?:HOME|PWD|OLDPWD)\b)[A-Za-z_]\w*)|\/tmp\/(?!\.{0,2}(?:\/|$))[^/*?[]+)$/;
 
 /**
  * The folders, relative to where the command starts unless absolute, in
@@ -648,9 +782,9 @@ export function discardingGit(command: string): string[] {
   const rules = SUSPECT_COMMANDS.filter((s) => s.discards);
   const dirs = new Set<string>();
   let cwd = ".";
-  const move = (from: string, to: string | undefined) => (!to || to === "-" || to.includes("$") ? from : to.startsWith("/") ? to : posix.join(from, to));
+  const move = (from: string, to: string | undefined) => (!to || to === "-" || to.includes("$") ? from : to.startsWith("/") ? to : joined(from, to) ?? from);
   for (const parsed of simpleCommands(command)) {
-    const words = unwrapped(parsed);
+    const words = unwrapped(unredirected(parsed));
     if (!words.length) continue;
     if (words[0] === "cd" || words[0] === "pushd") { cwd = move(cwd, args(words)[0]); continue; }
     if (!rules.some((s) => s.test(words))) continue;
@@ -712,7 +846,7 @@ export function discardsKnown(command: string): boolean {
 export function removedFolders(command: string): string[] {
   const out = new Set<string>();
   let cwd = ".";
-  const at = (from: string, to: string) => (to.startsWith("/") ? to : posix.join(from, to));
+  const at = (from: string, to: string) => (to.startsWith("/") ? to : joined(from, to) ?? from);
   for (const parsed of simpleCommands(command)) {
     const words = unwrapped(parsed);
     if (words[0] === "cd" || words[0] === "pushd") { const to = args(words)[0]; if (to && to !== "-" && !to.includes("$")) cwd = at(cwd, to); continue; }
@@ -725,7 +859,7 @@ export function removedFolders(command: string): string[] {
       if (opts && w.startsWith("-") && w !== "-") { if (w === "--recursive" || (!w.startsWith("--") && /[rR]/.test(w))) recursive = true; continue; }
       targets.push(w);
     }
-    if (recursive) for (const t of targets) if (!t.includes("$")) out.add(at(cwd, t));
+    if (recursive) for (const t of targets) if (t && !t.includes("$")) out.add(at(cwd, t));
   }
   return [...out];
 }
@@ -768,7 +902,9 @@ export function generatedRemovals(command: string): string[] | undefined {
     if (words[0] === "cd" || words[0] === "pushd") {
       const to = args(words)[0];
       if (parsed[0] !== words[0] || to === undefined || to === "-" || UNRESOLVED.test(to)) return undefined;
-      cwd = to.startsWith("/") ? to : posix.join(cwd, to);
+      const moved = to.startsWith("/") ? to : joined(cwd, to);
+      if (moved === undefined) return undefined;
+      cwd = moved;
       moves = true;
       continue;
     }
@@ -791,7 +927,7 @@ export function generatedRemovals(command: string): string[] | undefined {
       out.push(t.startsWith("/") ? t : posix.join(cwd, t));
     }
   }
-  if (!out.length) return undefined;
+  if (!out.length || quotedCommands(command).some(({ words }) => rules.some((s) => s.test(unwrapped(unredirected(words)))))) return undefined;
   // A `cd` that fails must stop the line, so after one every step is joined by `&&` alone.
   if (moves && /[(){}`&<;|\n]/.test(command.replaceAll("&&", "").replaceAll(">&", "").replaceAll("&>", ""))) return undefined;
   return out;

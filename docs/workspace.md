@@ -281,6 +281,9 @@ existed before became general machines at Ask.
   and fixed, a warning layer and not the boundary: the boundary is the
   sandbox's mounts, or the account's own rights and the root-owned keys
   file; neither part sees inside a script the agent writes and then runs.
+  A command quoted for something else to run (`ssh HOST '…'`, `su -c`, a
+  `trap`; `quotedCommands`, "Command rules" below) counts too, but not a trap that only deletes
+  folders named in a variable or under `/tmp`, a script's usual cleanup.
 - **ShellCheck reads a command before it runs** (`malformedCommand`,
   `core/src/workspace/shellcheck.ts`), in the sandbox and on a machine,
   before the mode or any card. Two kinds of finding refuse the call, with
@@ -2797,13 +2800,18 @@ the line (below), but not other programs the agent runs.
 `rules.ts` uses `simpleCommands` from `machines.ts`: chains, pipes,
 substitutions, subshells, shell `-c` lines (wherever `-c` stands among the
 shell's options, and fish's `-C` lines, as `shellLines` reads them) and find's `-exec`, `-execdir`, `-ok`
-and `-okdir` commands are checked. One scan (`scan`) reads the line as bash
+and `-okdir` commands are checked. So is a line quoted for something else to
+run (`quotedCommands`): `ssh HOST '…'`, `su USER -c '…'` and `runuser`,
+`env -S`, `flock FILE -c` and `trap '…' EXIT`. Ask and Forbid rules match its
+words, but it is never opaque and an Allow doesn't need to match it. One scan (`scan`) reads the line as bash
 does: quotes and backslashes inside words are
 removed (inside single quotes a backslash is a character), a backslash at the
 end of a line joins it to the next, and a substitution ends at its own `)`,
 not at one in a quote, comment, here-document or `case` inside it. When a quote or
-substitution is left open, or nesting goes past 50 levels, the words may not
-be the ones bash runs: the line gets one more part, `UNREAD`, which is
+substitution is left open, nesting goes past 50 levels, a line opens more
+than 64 here-documents, or its scans have read `workLimit` characters in all
+(text in a here-document or a quoted line is read again at each level), the
+words may not be the ones bash runs: the line gets one more part, `UNREAD`, which is
 opaque and suspect, so it asks. A redirection (`2>&1`, `>&2`, `&>f`, `>|f`)
 stays in its command, and one with no blank before it (`--force>log`) ends the word. A comment is skipped: a `#` that starts a word, after a blank,
 `;`, `&`, `|`, `(`, `)` or at the start, and outside an open `${`, to the
@@ -2813,10 +2821,16 @@ a command named in a comment is not checked. `a#b`, `''#x` and `$#` are
 words, and so is `${x:-a #b}`. Unquoted brace expansion inside a word is read as the words bash
 makes (`r{m,} -rf /` is `rm r -rf /`, `rm -r{f,} /` is `rm -rf -r /`); `{`
 and `}` group commands only as words of their own, and a word that would
-expand to more than 256 words adds an opaque part. A here-document's body is checked as commands, unless its
+expand to more than 256 words, or opens more than 64 braces, adds an opaque
+part. The patterns of a `case`, arithmetic (`((…))`, `$((…))`) and an array's elements
+(`a=(…)`) run nothing, so only the substitutions in them are read. `((` also
+opens two subshells, so it counts as arithmetic only when `))` closes it. A here-document's body is checked as commands, unless its
 reader (`<<EOF`, `<<'EOF'`, `<<\EOF`) is plainly not a shell (`python…`, `node`, `perl`, `ruby`, `jq`,
-`cat`, `tee`, `READS_INPUT`, past any wrapper) and no pipe or process
-substitution follows it on the line. Then the body is that program's input:
+`cat`, `tee`, `READS_INPUT`, past any wrapper) and nothing in its pipeline
+could run it. `cat` and `tee` hand the body on, so any pipe or process
+substitution counts; after the others only one into a program that isn't a
+filter (`FILTERS`: `head`, `grep`, `sort` and the like). A pipe after `&&`, `||` or `;` counts only
+when it follows a group that holds the reader (`{ cat <<EOF; } | bash`). Then the body is that program's input:
 `python3 - <<'EOF' … EOF` is read as `python3 -`, with only the
 substitutions an unquoted delimiter lets run checked. `cat <<'EOF' | bash`,
 `sudo -s <<'EOF'` or any other reader keeps the body as commands. A `$NAME` or `${NAME}` is read as its value when the line sets it
@@ -2843,10 +2857,10 @@ An opaque part asks as `{ prefix: "", decision: "ask" }` and also gives
 it is in one). Opaque programs (a command's output as the program, `$(…)` or a backquote, `"$@"`,
 a shell handed an expansion such as `bash -c "$cmd"`, eval, source, dot, or a shell
 without a `-c` line it is sure of: only fish's `-C` line, or a `-c` found only
-past a word an unknown option may have taken; for a wrapper, any of its words, but a glob only in the
-wrapper's own words and its program (past any word that may be a flag's
+past a word an unknown option may have taken; for a wrapper, any of its words, but `eval`, `source`, a dot
+or a glob only in the wrapper's own words and its program (past any word that may be a flag's
 value), not in the program's arguments, so
-`timeout 60 curl "…?h=x"` isn't opaque; `command -v` and `-V` only look a
+`timeout 60 curl "…?h=x"` and `timeout 60 docker build .` aren't opaque; `command -v` and `-V` only look a
 name up, so they are never opaque; a lone `[`, the test command, is not a
 glob, only `[` with a `]` after it) cannot be allowed; with any forbid rule
 they ask in every mode. A glob in the program's own name, such as
