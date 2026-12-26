@@ -134,6 +134,16 @@ describe("ChatGPT Images through the user's own Codex (principles 1 and 2)", () 
     expect(readFileSync(join(bin, "log"), "utf8").split("\n").filter(Boolean)).toEqual(["start", "end", "start", "end"]);
   });
 
+  it("asks again whether it may run as its turn comes, after waiting behind another", async () => {
+    writeFileSync(join(home, "auth.json"), "{}");
+    let allowed = true;
+    const first = codexImage(box, { action: "create", prompt: "A garden", tier: "fast" }).then(() => { allowed = false; });
+    const second = codexImage(box, { action: "create", prompt: "A pond", tier: "fast" }, undefined, () => { if (!allowed) throw new Error("local only now"); });
+    await expect(second).rejects.toThrow("local only now");
+    await first;
+    expect(readFileSync(join(bin, "log"), "utf8").split("\n").filter(Boolean)).toEqual(["start", "end"]);
+  });
+
   it("finds an image Codex saved without reporting it, logs no text, and leaves generated_images empty", async () => {
     writeFileSync(join(home, "auth.json"), "{}");
     writeFileSync(join(bin, "unreported"), "");

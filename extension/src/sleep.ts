@@ -414,11 +414,7 @@ export class Sleep {
     const since = view.own.watermark();
     const until = new Date().toISOString();
     const tidied = last && last.status !== "complete" && !last.phases.tidy?.done ? { ...last.phases.tidy?.scopes } : {};
-    const material = this.material(view, since, until, tidied);
-    if (keepOut) {
-      material.threads = material.threads.filter((t) => !keepOut(`t:${t.id}`));
-      material.edited = material.edited.filter((e) => !keepOut(e.id));
-    }
+    const material = shown(this.material(view, since, until, tidied), keepOut);
     // A line the person left for tonight is reason enough to sleep.
     if (material.threads.length || material.edited.length || view.own.sleepFocus()) return { phases: [...PHASES], until, material, tidied };
     if (view.own.deletedSince(since, until)) return { phases: ["tidy", "wake"], until, material, tidied };
@@ -467,8 +463,11 @@ export class Sleep {
   private keepOut(userId: string, view: PoolView): ((id: string) => boolean) | undefined {
     // Apply the same rule to search hits, their context and read_memory windows, in every
     // phase. Consult the owning pool live, including general memory read from private sleep.
-    const local = localOnlyWords(view, this.o.models.localOnlyThreads(userId));
+    let threads: string[] = [];
+    let local: ((id: string) => boolean) | undefined;
     return (id) => {
+      const now = this.o.models.localOnlyThreads(userId);
+      if (now.join() !== threads.join()) local = localOnlyWords(view, threads = now);
       if (local?.(id)) return true;
       const ref = splitId(id);
       if (!ref?.id.startsWith("e:")) return false;
@@ -500,6 +499,8 @@ export class Sleep {
     if (phase !== "tidy") return this.session(view, userId, pool, runId, phase, tidyScope(view), material, state, keepOut);
     let first: { thread: string; ok: boolean; limit?: SleepLimit } | undefined;
     for (const project of tidyScopes(view, material)) {
+      // Nothing of it is left to show once its threads went local-only during the run.
+      if (!tidyScopes(view, shown(material, keepOut)).includes(project)) continue;
       const result = await this.session(view, userId, pool, runId, phase, tidyScope(view, project), material, state, keepOut);
       first ??= result;
       if (!result.ok) return { ...result, thread: first.thread };
@@ -508,13 +509,20 @@ export class Sleep {
     return first ?? { thread: "", ok: !state.stopped };
   }
 
-  private async session(view: PoolView, userId: string, pool: Pool, runId: string, phase: SleepPhase, scope: Scope, material: SleepMaterial,
+  /**
+   * `night`: the run's material, without what went local-only since. A thread of General that goes local-only while a
+   * session runs ends it before its next request, whatever its model: its words may be in the session's context, and
+   * what sleep writes reaches every General thread. The rest of the run waits for the next sleep.
+   */
+  private async session(view: PoolView, userId: string, pool: Pool, runId: string, phase: SleepPhase, scope: Scope, night: SleepMaterial,
     state: { stopped: boolean; abort?: () => Promise<void> }, keepOut?: (id: string) => boolean): Promise<{ thread: string; ok: boolean; limit?: SleepLimit }> {
     const user = this.o.users.get(userId)!;
     const thread = view.own.createThread({ interface: "sleep", title: `Sleep: ${phase}` });
     const done: SleepTools["done"] = { wake: false };
     let ok = false;
     let limit: SleepLimit | undefined;
+    const localThen = new Set(this.o.models.localOnlyThreads(userId));
+    const material = shown(night, keepOut);
     try {
       const { call, ref } = await this.context(userId, pool, phase);
       const window = this.o.models.offering(userId, ref.offeringId)?.offering.contextWindow ?? 0;
@@ -527,6 +535,9 @@ export class Sleep {
       let lyrica: ReturnType<typeof createLyricaExtension>;
       const { session, dispose } = await openThreadSession({
         thread: ctx, models: this.o.models, cwd: this.o.cwd,
+        beforeDispatch: () => {
+          if (pool === "general" && this.o.models.localOnlyThreads(userId).some((t) => !localThen.has(t))) throw new CloudModelForbidden("a thread went local-only while this ran");
+        },
         settings: { retry: { enabled: this.limits.retries > 0, maxRetries: this.limits.retries, baseDelayMs: this.limits.retryDelayMs } },
         extensions: [
           lyrica = createLyricaExtension(ctx, {
@@ -579,6 +590,10 @@ export class Sleep {
 
   private log(line: string): void { this.o.log?.(line); }
 }
+
+/** The night's material without what the run must not see now. */
+const shown = (m: SleepMaterial, keepOut?: (id: string) => boolean): SleepMaterial => keepOut
+  ? { ...m, threads: m.threads.filter((t) => !keepOut(`t:${t.id}`)), edited: m.edited.filter((e) => !keepOut(e.id)) } : m;
 
 // --- The sleep-only tools ---
 
