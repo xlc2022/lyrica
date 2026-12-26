@@ -416,7 +416,7 @@ describe("child threads", () => {
     await until(() => s.messages(s.path), (m) => m.some((x) => x.role === "notice"));
     await until(s.list, (l) => l.find((t) => t.id === s.thread.id)!.children[0]?.status === "idle");
     let { base } = s;
-    if (how === "Lock") await s.ada.post("/api/lock");
+    if (how === "Lock") expect((await s.ada.post(`${s.u}/lock`)).status).toBe(200);
     else {
       await s.stop();
       ({ base } = await daemon(rt));
