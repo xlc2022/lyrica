@@ -792,6 +792,7 @@ mod tests {
             vision: None,
             vision_how: Default::default(),
             sees: false,
+            result_max: crate::tools::RESULT_MAX,
         };
         let chat = crate::store::Vault::new_id();
         let first = Record::user(text, vec![]);
@@ -805,6 +806,7 @@ mod tests {
             ablate: None,
             tools: true,
             vision: false,
+            window: None,
             llama: false,
             parallel: 1,
             opens_thinking: false,
@@ -889,6 +891,7 @@ mod tests {
             vision: None,
             vision_how: Default::default(),
             sees: false,
+            result_max: crate::tools::RESULT_MAX,
         };
         let schema = tools.schema();
         let image = schema.as_array().unwrap().iter().find(|t| t["function"]["name"] == "image").unwrap();

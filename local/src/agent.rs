@@ -16,6 +16,19 @@ use crate::host::{Delta, Host, Stats};
 use crate::state::Store;
 use crate::tools::{self, Tools};
 
+pub const CONTEXT_FULL: &str = "Context is full. Start a new chat.";
+
+/// Whether a chat holding `used` tokens is too near its model's context for
+/// another request: the host would refuse it.
+pub fn full(used: u64, window: u64) -> bool {
+    used * 100 / window >= 95
+}
+
+/// Tokens in `bytes` of text not yet counted by a server, about.
+pub fn tokens_in(bytes: usize) -> u64 {
+    bytes.div_ceil(4) as u64
+}
+
 /// The most model calls one turn makes before it stops.
 pub const MAX_STEPS: usize = 50;
 
@@ -109,6 +122,8 @@ pub struct Turn {
     pub tools: bool,
     /// Whether the model reads pictures.
     pub vision: bool,
+    /// Its context in tokens, where the host says.
+    pub window: Option<u64>,
     /// A llama.cpp model, which says how far it has read and written.
     pub llama: bool,
     /// How many requests the model serves at once (llama.cpp's slots).
@@ -348,10 +363,39 @@ fn left_out(sizes: &[u64]) -> usize {
     page_of.iter().position(|&p| p == kept).unwrap_or(0)
 }
 
+/// Said between a tool's result and a user message: a strict template
+/// (Mistral's) refuses one right after the other. Pi's words for it
+/// (pi-ai, `requiresAssistantAfterToolResult`).
+const AFTER_TOOLS: &str = "I have processed the tool results.";
+
+/// Adds a user message, in the order every template takes: joined to a user
+/// message right before it (one the host never answered), and with an
+/// answer between it and a tool's result.
+fn push_user(out: &mut Vec<Value>, content: Value) {
+    let parts = |v: Value| match v {
+        Value::Array(a) => a,
+        text => vec![json!({ "type": "text", "text": text })],
+    };
+    match out.last_mut() {
+        Some(last) if last["role"] == "user" => {
+            let before = last["content"].take();
+            last["content"] = match (before, content) {
+                (Value::String(a), Value::String(b)) => json!(format!("{a}\n\n{b}")),
+                (a, b) => Value::Array(parts(a).into_iter().chain(parts(b)).collect()),
+            };
+            return;
+        }
+        Some(last) if last["role"] == "tool" => out.push(json!({ "role": "assistant", "content": AFTER_TOOLS })),
+        _ => {}
+    }
+    out.push(json!({ "role": "user", "content": content }));
+}
+
 /// The messages to send: the system prompt, then each record, with a
 /// user's pictures, and pictures a tool read, inlined as `data:` URLs for
 /// a model that reads them (a tool's after the tool results, as a user
-/// message). This turn's pictures always go; older ones leave out in
+/// message). A user's pictures are named in the text too, so a tool can be
+/// given their paths; a model that doesn't see, and has no `look`, is told so. This turn's pictures always go; older ones leave out in
 /// pages past 24 MiB, in the request only. `cache` keeps each picture's
 /// encoding for the turn's next steps, by its blob: a tool may write the
 /// same path again.
@@ -360,6 +404,7 @@ pub fn messages(
     system: &str,
     records: &[Record],
     vision: bool,
+    look: bool,
     cache: &mut std::collections::HashMap<String, zeroize::Zeroizing<String>>,
 ) -> Vec<Value> {
     use base64::Engine;
@@ -406,20 +451,38 @@ pub fn messages(
             out.extend(owed.drain(..).map(|id| json!({ "role": "tool", "tool_call_id": id, "content": "Stopped." })));
         }
         if r.role() != "tool" && !from_tools.is_empty() {
-            out.push(json!({ "role": "user", "content": std::mem::take(&mut from_tools) }));
+            push_user(&mut out, Value::Array(std::mem::take(&mut from_tools)));
+        }
+        let pictures: Vec<Value> = if sent(r) { r.images.iter().map(|p| picture(p, n < turn)).collect() } else { vec![] };
+        if r.role() == "user" {
+            let mut text = r.text().to_string();
+            for p in &r.images {
+                text.push_str(&format!("\nAttached image: {p}"));
+            }
+            if !r.images.is_empty() && !vision && !look {
+                text.push_str(&format!("\n[{}]", tools::NO_VISION));
+            }
+            let content = if pictures.is_empty() {
+                json!(text)
+            } else {
+                Value::Array(std::iter::once(json!({ "type": "text", "text": text })).chain(pictures).collect())
+            };
+            push_user(&mut out, content);
+            continue;
+        }
+        if !pictures.is_empty() {
+            if from_tools.is_empty() {
+                from_tools.push(json!({ "type": "text", "text": "Images from the tool results above:" }));
+            }
+            from_tools.extend(pictures);
         }
         let mut m = r.msg.clone();
-        if sent(r) {
-            let pictures: Vec<Value> = r.images.iter().map(|p| picture(p, n < turn)).collect();
-            if r.role() == "user" {
-                let mut parts = vec![json!({ "type": "text", "text": r.text() })];
-                parts.extend(pictures);
-                m["content"] = Value::Array(parts);
-            } else {
-                if from_tools.is_empty() {
-                    from_tools.push(json!({ "type": "text", "text": "Images from the tool results above:" }));
-                }
-                from_tools.extend(pictures);
+        // Arguments that aren't a JSON object make the server refuse the whole
+        // chat; the tool's result already tells the model they were wrong.
+        for c in m["tool_calls"].as_array_mut().into_iter().flatten() {
+            let args = &mut c["function"]["arguments"];
+            if !args.as_str().is_some_and(|a| serde_json::from_str::<serde_json::Map<String, Value>>(a).is_ok()) {
+                *args = json!("{}");
             }
         }
         // An answer that was stopped mid tool call can't be sent as is.
@@ -432,7 +495,7 @@ pub fn messages(
         out.push(m);
     }
     if !from_tools.is_empty() {
-        out.push(json!({ "role": "user", "content": from_tools }));
+        push_user(&mut out, Value::Array(from_tools));
     }
     out
 }
@@ -505,7 +568,7 @@ async fn steps(
     for _ in 0..MAX_STEPS {
         let mut body = json!({
             "model": turn.model,
-            "messages": messages(store, &turn.system, records, turn.vision, &mut pictures),
+            "messages": messages(store, &turn.system, records, turn.vision, turn.tools && tools.vision.is_some(), &mut pictures),
         });
         if turn.tools {
             body["tools"] = schema.clone();
@@ -531,6 +594,7 @@ async fn steps(
         let mut calls: BTreeMap<usize, (String, String, String)> = BTreeMap::new();
         let mut split = InlineThinking::new(turn.opens_thinking);
         let mut call = Call::new();
+        let mut used = None;
         events(Event::Call(Some(call.clone())));
         let so_far = || partial.lock().unwrap_or_else(|p| p.into_inner());
         let take = |d: Delta, call: &mut Call| match d {
@@ -576,7 +640,10 @@ async fn steps(
                     call.merge(s);
                     events(Event::Call(Some(call.clone())));
                 }
-                Delta::Usage { prompt, completion } => events(Event::Usage { prompt, completion }),
+                Delta::Usage { prompt, completion } => {
+                    used = Some(prompt + completion);
+                    events(Event::Usage { prompt, completion });
+                }
                 Delta::Finish(_) => {}
             })
             .await;
@@ -643,7 +710,13 @@ async fn steps(
                 thinking: None,
                 stopped: false,
             };
+            used = used.map(|u| u + tokens_in(rec.text().len()));
             save(store, &turn.chat, records, rec, events)?;
+        }
+        if let (Some(used), Some(window)) = (used, turn.window)
+            && full(used, window)
+        {
+            return Err(anyhow!(CONTEXT_FULL));
         }
     }
     Err(anyhow!("Stopped after {MAX_STEPS} steps."))
@@ -700,15 +773,15 @@ mod tests {
             tool,
         ];
         let mut cache = Default::default();
-        let m = messages(&store, "", &records, true, &mut cache);
+        let m = messages(&store, "", &records, true, false, &mut cache);
         let roles: Vec<&str> = m.iter().map(|x| x["role"].as_str().unwrap()).collect();
-        assert_eq!(roles, ["user", "assistant", "tool", "user"]);
+        assert_eq!(roles, ["user", "assistant", "tool", "assistant", "user"]);
         assert_eq!(m[0]["content"][1]["image_url"]["url"], "data:image/png;base64,cG5n");
-        assert_eq!(m[3]["content"][1]["image_url"]["url"], "data:image/png;base64,cG5n");
+        assert_eq!(m[4]["content"][1]["image_url"]["url"], "data:image/png;base64,cG5n");
         // Written again by a tool, the same path is the new picture.
         store.write_file("a.png", b"new").unwrap();
-        let m = messages(&store, "", &records, true, &mut cache);
-        assert_eq!(m[3]["content"][1]["image_url"]["url"], "data:image/png;base64,bmV3");
+        let m = messages(&store, "", &records, true, false, &mut cache);
+        assert_eq!(m[4]["content"][1]["image_url"]["url"], "data:image/png;base64,bmV3");
         // A turn that ended while its tools ran: the calls without a result get one.
         let mut cut = records[..1].to_vec();
         cut.push(Record {
@@ -718,13 +791,39 @@ mod tests {
             stopped: false,
         });
         cut.extend([records[2].clone(), Record::user("go on", vec![])]);
-        let sent = messages(&store, "", &cut, false, &mut Default::default());
+        let sent = messages(&store, "", &cut, false, true, &mut Default::default());
         let ids: Vec<_> = sent.iter().filter(|m| m["role"] == "tool").map(|m| m["tool_call_id"].as_str().unwrap()).collect();
-        assert_eq!((ids, sent[4]["role"].as_str()), (vec!["c1", "c2"], Some("user")));
-        // A model that doesn't see gets text only.
-        let m = messages(&store, "", &records, false, &mut cache);
+        assert_eq!((ids, sent[5]["role"].as_str()), (vec!["c1", "c2"], Some("user")));
+        // A model that doesn't see gets text only, with the path to look at.
+        let m = messages(&store, "", &records, false, true, &mut cache);
         assert_eq!(m.len(), 3);
-        assert_eq!(m[0]["content"], "look");
+        assert_eq!(m[0]["content"], "look\nAttached image: a.png");
+        let m = messages(&store, "", &records, false, false, &mut cache);
+        assert!(m[0]["content"].as_str().unwrap().contains("Say you couldn't look."), "nothing can look for it");
+    }
+
+    /// A message the host never answered and a call with garbled arguments
+    /// stay in the chat; the next request is still one every server takes.
+    #[test]
+    fn a_chat_with_an_unanswered_message_or_a_garbled_call_can_go_on() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(crate::store::Vault::create(crate::store::Vault::folder(dir.path()).unwrap(), "pass").unwrap()).unwrap();
+        store.write_file("a.png", b"png").unwrap();
+        let answer = |args: &str| Record {
+            msg: json!({ "role": "assistant", "content": "", "tool_calls": [{ "id": "c1", "type": "function", "function": { "name": "list", "arguments": args } }] }),
+            images: vec![],
+            thinking: None,
+            stopped: false,
+        };
+        let records = vec![Record::user("one", vec![]), Record::user("two", vec![]), Record::user("three", vec!["a.png".into()])];
+        let m = messages(&store, "", &records, true, false, &mut Default::default());
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0]["content"][0]["text"], "one\n\ntwo");
+        assert_eq!(m[0]["content"][2]["type"], "image_url");
+        for (args, sent) in [("{\"path\": \"a", "{}"), ("", "{}"), ("[1]", "{}"), ("{\"path\":\"a\"}", "{\"path\":\"a\"}")] {
+            let m = messages(&store, "", &[Record::user("go", vec![]), answer(args)], true, false, &mut Default::default());
+            assert_eq!(m[1]["tool_calls"][0]["function"]["arguments"], sent);
+        }
     }
 
     /// A template's inline thinking stays out of the reply, even with its tags cut across chunks.

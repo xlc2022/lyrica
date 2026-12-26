@@ -366,6 +366,55 @@ impl Store {
         })?
     }
 
+    /// Brings back what a command changed under `folder`, in one change of
+    /// the index. What it deleted goes first: a file it turned into a
+    /// folder, or a folder into a file, frees its path.
+    pub fn apply_run(&self, folder: &str, deleted: &[String], changed: &BTreeMap<String, Vec<u8>>) -> Result<()> {
+        let join = |rel: &String| if folder.is_empty() { rel.clone() } else { format!("{folder}/{rel}") };
+        let mut sealed: Vec<(String, FileEntry)> = Vec::new();
+        let mut seal = || -> Result<()> {
+            for (rel, bytes) in changed {
+                let path = join(rel);
+                check_rel(&path)?;
+                let (blob, size) = self.seal_blob(&bytes[..])?;
+                sealed.push((path, FileEntry { blob, size, modified: now(), pixels: picture_dimensions(std::io::Cursor::new(bytes)) }));
+            }
+            Ok(())
+        };
+        if let Err(e) = seal() {
+            for (_, f) in &sealed {
+                let _ = self.vault.delete_blob(&f.blob);
+            }
+            return Err(e);
+        }
+        if sealed.is_empty() && deleted.is_empty() {
+            return Ok(());
+        }
+        let (gone, refused) = self.update(|s| {
+            let mut gone: Vec<FileEntry> = deleted.iter().filter_map(|rel| s.files.remove(&join(rel))).collect();
+            let mut refused = None;
+            for (path, entry) in sealed {
+                // Empty folders kept there, which the command never saw.
+                let under = format!("{path}/");
+                if s.files.range(under.clone()..).next().is_none_or(|(f, _)| !f.starts_with(&under)) {
+                    s.folders.retain(|f| *f != path && !f.starts_with(&under));
+                }
+                match s.check_file_path(&path) {
+                    Ok(()) => gone.extend(s.files.insert(path, entry)),
+                    Err(e) => {
+                        gone.push(entry);
+                        refused = Some(e);
+                    }
+                }
+            }
+            (gone, refused)
+        })?;
+        for f in &gone {
+            let _ = self.vault.delete_blob(&f.blob);
+        }
+        refused.map_or(Ok(()), Err)
+    }
+
     /// Files a sealed blob under `path`, in place of what was there.
     fn replace_file(&self, path: &str, entry: FileEntry) -> Result<()> {
         let old = self.update(|s| {
