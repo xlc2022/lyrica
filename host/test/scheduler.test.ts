@@ -373,6 +373,10 @@ describe("the GPU queue", () => {
       expect(scheduler.visionByDefault(m)).toBe(on);
       const served = scheduler.served(m);
       expect([usesVision(m, served), usesMtp(m, served), served.visionDevice]).toEqual([on, true, on ? "gpu" : undefined]);
+      // Loaded, it fills its card, and the switch still shows the same default.
+      await scheduler.run(m, "chat", async () => {});
+      expect([scheduler.visionByDefault(m), scheduler.served(m).visionDevice]).toEqual([on, on ? "gpu" : undefined]);
+      await scheduler.unloadNow(m.id);
       // Turned on where it doesn't fit, the processor reads them; turned off, nothing does.
       scheduler.saveSettings(m, { placement: { mode: "auto" }, vision: !on });
       expect([usesVision(m, scheduler.served(m)), scheduler.served(m).visionDevice]).toEqual([!on, undefined]);

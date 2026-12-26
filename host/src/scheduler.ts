@@ -380,7 +380,10 @@ export class Scheduler {
 
   /** Whether Strata's Vision is on unless turned off: where its GPU has room to read the pictures. */
   visionByDefault(model: TextModel): boolean {
-    return readsOnGpu(model, this.settings(model), this.othersView(model), (i) => this.gpuSettings(i));
+    // What the model itself holds while it is loaded isn't in its way.
+    const own = this.loaded.get(model.id)?.vram ?? {};
+    const gpus = this.othersView(model).map((g) => ({ ...g, used: Math.max(0, g.used - (own[g.index] ?? 0)) }));
+    return readsOnGpu(model, this.settings(model), gpus, (i) => this.gpuSettings(i));
   }
 
   /** The model with the projector and LoRAs it is served with: those it loaded with, while it is loaded. */
