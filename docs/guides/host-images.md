@@ -74,6 +74,9 @@ workflow of that model.
 
 - Save keeps your version for that model only. The other models on the same
   template and future updates do not change.
+- On a MiniMax H3 video model, a version with changed nodes makes one clip
+  of a maximum of 15 s, and it does not extend clips. To make longer videos
+  again, use **Reset to template…**.
 - **Reset to template…** deletes the custom revisions and puts the model
   back on the shipped workflow.
 - **Save as new workflow…** makes a second model on a copy of the workflow.
