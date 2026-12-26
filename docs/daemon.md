@@ -1043,7 +1043,9 @@ model can hear yet waits with its grant in memory, and whichever turn starts
 next carries it. The grant is cleared when that turn ends, used or not, and by the person's Stop, Resolve, forgetting
 the thread, or a wake that can't start. A subagent that is still at work when
 its parent's turn ends (a background run) keeps its grant until it ends
-(`ThreadHost.lend`). A held request keeps its
+(`ThreadHost.lend`). So does one its parent can't continue yet, because
+others of its run still work or it waits for the folders; that grant goes at
+the end of the parent's next turn that leaves it unused (`endUnusedLent`). A held request keeps its
 thread `waiting` (so wakes wait too) but holds no session and no update's
 drain. Requests that can't wait (`browse`, and the
 `models` and `download_model` cards) carry `expiresAt` and are denied when

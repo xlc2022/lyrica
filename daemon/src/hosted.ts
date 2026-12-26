@@ -131,7 +131,7 @@ export class ThreadHost {
    */
   private readonly lent = new Map<string, { userId: string; pool: Pool; thread: string; parent: string }>();
 
-  /** Keeps the grant of a subagent that is at work past its parent's turn. False if it isn't, so the grant ends now. */
+  /** Keeps the grant of a subagent that is at work, or will be continued, past its parent's turn. False if it isn't, so the grant ends now. */
   lend(userId: string, pool: Pool, thread: string, parent: string): boolean {
     if (!this.opts.delegation.atWork(userId, pool, thread)) return false;
     this.lent.set(`${userId}/${pool}/${thread}`, { userId, pool, thread, parent });
@@ -145,6 +145,11 @@ export class ThreadHost {
       this.lent.delete(key);
       try { this.opts.workspace.settings(userId).clearGrant(l.thread); } catch { /* locked: nothing to use it either */ }
     }
+  }
+
+  /** A parent's turn ended without continuing a subagent it could have: the grant kept for that subagent goes. */
+  endUnusedLent(userId: string, pool: Pool, parent: string): void {
+    this.endLent(userId, pool, (thread, by) => by === parent && !this.opts.delegation.atWork(userId, pool, thread));
   }
 
   /** The permission requests waiting in any of the user's threads, held ones included wherever their threads are. */
@@ -1072,8 +1077,9 @@ export class HostedThread {
         this.heldWake = undefined;
         childWake = false;
         wake = undefined;
-        // A yes the agent was told in this turn lasts only for it, and for a subagent it continued.
+        // A yes the agent was told in this turn lasts only for it, and for a subagent it continued or can continue later.
         this.endGrants(aborted);
+        this.host.endUnusedLent(this.userId, this.pool, this.threadId);
         // None opened: it was stopped before anything was sent.
         if (opened) {
           await this.afterTurn(opened, aborted);

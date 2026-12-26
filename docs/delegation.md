@@ -274,7 +274,8 @@ state of the subagent:
   foreground `message` that still waits also stops the run, and the message
   is not sent.
 - This operates after a restart, from the stored thread. What a subagent is
-  told is stored when it is sent.
+  told is stored when it reads it. What it had not read when it ended is
+  stored then, and it reads that first when it continues.
 
 **Which subagent.** `thread` selects the subagent. Without it, a run with
 one subagent that waits, or with only one subagent, is clear. All other
@@ -297,6 +298,10 @@ asks is the answer, and the subagent goes on.
 - The wait has no clock. Only an answer, Stop or a restart ends it. A
   restart ends the subagent, and a later message continues it in its
   thread.
+- After the answer, the subagent can wait for a slot. More messages wait
+  with it, and go after the answer.
+- When a question ends the wait of a foreground run, what comes next is
+  delivered to the parent, unless a later `message` or `wait` returns it.
 - The drain of an update does not wait for a run whose subagents only wait
   for answers.
 
@@ -344,6 +349,9 @@ is held, in the thread of the subagent (docs/daemon.md, "Held requests").
 - After a yes, that same call runs there one time without a question. In a
   background run the yes stays after the turn of the parent, until the
   subagent ends.
+- The yes also stays while the parent cannot continue the subagent: others
+  of its run still work, or it waits for the folders. After that, it stays
+  until the end of the next turn of the parent.
 
 **Command rules.** A subagent keeps the owning project through each depth
 of delegation. Its `bash` hook reads the command rules of that project at
@@ -548,7 +556,9 @@ are in the threads, in the database of their pool.
   names the run and its kept threads, unless the parent was forgotten.
 - A `message` continues the subagent from its thread. It is not possible to
   resume in the middle of a turn.
-- `stopAll(userId?)` stops live runs, for Lock and shutdown.
+- `stopAll(userId?)` stops live runs, for Lock and shutdown. A tool call
+  that ignores the stop can outlive a Lock. Its run then ends without a
+  record, the folders become free, and the next login marks it interrupted.
 
 **Forgotten threads and removed turns.**
 
