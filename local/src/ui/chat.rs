@@ -43,6 +43,8 @@ pub struct ChatView {
     pub error: Option<String>,
     /// Tokens the last call used, prompt and reply together: the context's fill.
     pub used: Option<u64>,
+    /// Bytes of text added since that call: tool results and messages it didn't count.
+    pub added: usize,
     /// Follow-ups written while a reply runs, their text and pictures: sent
     /// one per turn when it ends, or back in the box when Stop, an error or
     /// a full context ends that.
@@ -54,6 +56,13 @@ pub struct ChatView {
     /// Each record's drawn height and the column width and scale it was drawn at:
     /// a record out of sight takes its space without being laid out again.
     pub heights: Vec<Option<(f32, f32, f32)>>,
+}
+
+impl ChatView {
+    /// Tokens the chat holds: the last call's count and about what was added since.
+    fn fill(&self) -> Option<u64> {
+        self.used.map(|u| u + agent::tokens_in(self.added))
+    }
 }
 
 pub fn new_chat(s: &mut Session) {
@@ -143,6 +152,10 @@ pub fn event(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &
                 l.text.clear();
                 l.thinking.clear();
             }
+            // The answer itself is in the call's own count.
+            if r.role() != "assistant" {
+                v.added += r.text().len();
+            }
             v.records.push(r);
         }
         Event::Ask { command, answer } => {
@@ -160,7 +173,10 @@ pub fn event(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &
                 l.call = c;
             }
         }
-        Event::Usage { prompt, completion } => v.used = Some(prompt + completion),
+        Event::Usage { prompt, completion } => {
+            v.used = Some(prompt + completion);
+            v.added = 0;
+        }
         Event::Listed => {
             // Stop came first: nothing starts.
             if v.live.take().is_some_and(|l| l.stop.is_some()) {
@@ -189,7 +205,7 @@ fn next(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str) 
     let full = context_full(s, id);
     let Some(v) = s.chats.get_mut(id).filter(|v| !v.queued.is_empty()) else { return };
     if full {
-        v.error = Some(CONTEXT_FULL.into());
+        v.error = Some(agent::CONTEXT_FULL.into());
         unqueue(v);
         return;
     }
@@ -217,8 +233,6 @@ fn unqueue(v: &mut ChatView) {
     v.attach = pictures;
 }
 
-const CONTEXT_FULL: &str = "Context is full. Start a new chat.";
-
 /// The context length of the chat's model, where its host says.
 fn window(s: &Session, id: &str) -> Option<u64> {
     let model = meta(s, id)?.model.or_else(|| s.task("conversation"))?;
@@ -227,8 +241,8 @@ fn window(s: &Session, id: &str) -> Option<u64> {
 
 /// A chat near its model's context would be refused.
 fn context_full(s: &Session, id: &str) -> bool {
-    let used = s.chats.get(id).and_then(|v| v.used);
-    matches!((used, window(s, id)), (Some(used), Some(win)) if used * 100 / win >= 95)
+    let used = s.chats.get(id).and_then(ChatView::fill);
+    matches!((used, window(s, id)), (Some(used), Some(win)) if agent::full(used, win))
 }
 
 fn meta(s: &Session, id: &str) -> Option<ChatMeta> {
@@ -254,6 +268,7 @@ fn send(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str, 
         unqueue(v);
         return;
     }
+    v.added += rec.text().len();
     v.records.push(rec);
     let first = v.records.iter().filter(|r| r.role() == "user").count() == 1;
     if first {
@@ -343,6 +358,7 @@ fn begin(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str,
         ablate: (caps["ablate"] == true).then(|| m.ablate.unwrap_or_else(|| !s.store.state().settings.ablation_off.contains(&model))),
         tools: caps["tools"].as_bool().unwrap_or(false),
         vision: caps["vision"].as_bool().unwrap_or(false),
+        window: window(s, id),
         llama: entry["server"] == "llamacpp" && entry["engine"].is_null(),
         parallel: entry["parallel"].as_u64().unwrap_or(1) as usize,
         opens_thinking: caps["opensThinking"].as_bool().unwrap_or(false),
@@ -361,6 +377,7 @@ fn begin(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, id: &str,
         image_translation: st.settings.tasks.get("image_translation").cloned(),
         vision: st.settings.tasks.get("vision").cloned(),
         sees: turn.vision,
+        result_max: crate::tools::result_max(turn.window),
         vision_how: st
             .settings
             .tasks
@@ -388,6 +405,7 @@ fn truncate(s: &mut Session, id: &str, keep: usize) -> bool {
     v.records.truncate(keep);
     v.heights.truncate(keep);
     v.used = None;
+    v.added = 0;
     true
 }
 
@@ -1207,7 +1225,7 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
                         {
                             v.attach.push(p);
                         }
-                        if let (Some(used), Some(win)) = (v.used, window) {
+                        if let (Some(used), Some(win)) = (v.fill(), window) {
                             let pct = used * 100 / win;
                             let mut job = egui::text::LayoutJob::default();
                             job.append(
@@ -1284,7 +1302,7 @@ fn composer(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &m
     // A chat near its model's context would be refused: say so before sending.
     if context_full(s, id) {
         if let Some(v) = s.chats.get_mut(id) {
-            v.error = Some(CONTEXT_FULL.into());
+            v.error = Some(agent::CONTEXT_FULL.into());
         }
         return;
     }
@@ -1353,6 +1371,26 @@ mod tests {
         super::event(&mut s, &rt, &waker, &id, super::Event::Done);
         let v = &s.chats[&id];
         assert_eq!((v.input.as_str(), v.attach.as_slice(), v.records.len()), ("third", &["a.png".to_string()][..], 2));
+    }
+
+    /// A long tool result fills the context before the host has counted it.
+    #[test]
+    fn what_a_tool_added_counts_towards_a_full_context() {
+        use crate::ui::{HostView, View, tests::session};
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let (_dir, mut s, waker, _rx) = session(&rt);
+        let View::Chat(id) = s.view.clone() else { panic!("a chat") };
+        let pin = crate::host::Pin { name: "Studio".into(), fingerprint: "fp".into(), addresses: vec!["127.0.0.1:1".into()] };
+        let host = crate::host::Host::new(&s.id, pin).unwrap();
+        let models = vec![serde_json::json!({ "id": "m", "kind": "chat", "contextLength": 8192, "capabilities": {} })];
+        s.hosts.insert("fp".into(), HostView { host, status: None, models, recipes: vec![] });
+        super::set_meta(&s, &id, |m| m.model = Some(crate::state::ModelRef { host: "fp".into(), model: "m".into() }));
+        s.chats.entry(id.clone()).or_default().loaded = true;
+        super::event(&mut s, &rt, &waker, &id, super::Event::Usage { prompt: 6000, completion: 100 });
+        assert!(!super::context_full(&s, &id));
+        let msg = serde_json::json!({ "role": "tool", "tool_call_id": "c", "content": "x".repeat(8192) });
+        super::event(&mut s, &rt, &waker, &id, super::Event::Saved(Record { msg, images: vec![], thinking: None, stopped: false }));
+        assert!(super::context_full(&s, &id));
     }
 
     #[test]

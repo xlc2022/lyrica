@@ -532,6 +532,9 @@ fn stage2() -> Result<i32> {
     new_root(tmpfs)?;
     let work = Path::new("/tmp/work");
     std::fs::create_dir_all(work)?;
+    // Apart from the work folder, so a tool's caches (Go, npm) never come back with the command's files.
+    let home = Path::new("/tmp/home");
+    std::fs::create_dir_all(home)?;
     let mut before = BTreeMap::new();
     for (path, data) in &files {
         check_rel(path)?;
@@ -561,7 +564,7 @@ fn stage2() -> Result<i32> {
         .current_dir(work)
         .env_clear()
         .env("PATH", "/usr/local/bin:/usr/bin:/bin:/run/current-system/sw/bin")
-        .env("HOME", "/tmp/work")
+        .env("HOME", home)
         .env("TMPDIR", "/tmp")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -819,6 +822,8 @@ pub fn selftest(outside: &str) -> Result<()> {
     }
     confine_app(Path::new(outside).parent().context("a folder")?)?;
     let go = Stop::default();
+    let r = run(&BTreeMap::new(), "mkdir -p ~/.cache && echo x > ~/.cache/junk && echo y > made", &RunLimits::default(), &go)?;
+    anyhow::ensure!(r.changed.keys().eq(["made"]), "a cache in the home folder came back: {:?} {:?}", r.changed.keys(), r.output);
     let mut files = BTreeMap::new();
     files.insert("src/a.txt".to_string(), b"one\n".to_vec());
     files.insert("gone.txt".to_string(), b"x".to_vec());
