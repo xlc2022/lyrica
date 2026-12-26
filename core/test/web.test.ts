@@ -1,3 +1,7 @@
+import { execFile } from "node:child_process";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { promisify } from "node:util";
 import { deflateSync } from "node:zlib";
 import { describe, expect, it } from "vitest";
 import Database from "better-sqlite3-multiple-ciphers";
@@ -50,6 +54,42 @@ describe("web_fetch's reading", () => {
     expect(text).toContain("| Moth | Wingspan |\n| --- | --- |\n| Luna | 11 cm |");
     expect(text).toContain("- one\n- two");
     for (const gone of ["Shop", "Menu one", "cookies", "track()", "moth.png", "javascript:"]) expect(text).not.toContain(gone);
+  });
+
+  it("reads a page that leaves out <html>, <head> or <body>, which HTML allows", async () => {
+    const words = "<p>Moths find their way by the moon.</p>".repeat(20);
+    for (const page of [
+      `<!doctype html><title>Moths</title>${words}`, `<html lang="en"><title>Moths</title>${words}</html>`,
+      `<html><head><title>Moths</title></head>${words}</html>`, `<!doctype html><meta charset="utf-8"><title>Moths</title><body>${words}`,
+    ]) {
+      const { text } = await htmlMarkdown(page, "https://moths.example/");
+      expect(text).toContain("# Moths\n");
+      expect(text).toContain("by the moon");
+    }
+  });
+
+  it("asks for an address with brackets as written, and resolves links where the redirect ended or the page's <base> says", async () => {
+    const asked: string[] = [];
+    const server = createServer((req, res) => {
+      asked.push(req.url!);
+      if (req.url === "/docs") { res.writeHead(301, { location: "/docs/" }).end(); return; }
+      res.writeHead(200, { "content-type": "text/html" }).end(`<html><head>${req.url === "/base" ? '<base href="/else/">' : ""}</head><body><p><a href="install.html">Install</a></p></body></html>`);
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    const site = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+    const get = async (path: string) => {
+      const [curl, ...args] = fetchArgv(site + path);
+      return (await fetchedPage(site + path, { code: 0, ...await promisify(execFile)(curl!, args, { encoding: "buffer", env: { PATH: process.env.PATH } }) })).text;
+    };
+    try {
+      expect(await get("/docs")).toContain(`(${site}/docs/install.html)`);
+      expect(await get("/base")).toContain(`(${site}/else/install.html)`);
+      asked.length = 0;
+      for (const path of ["/?filter[name]=ada&page[size]=5", "/?q={a,b}"]) await get(path);
+      expect(asked).toEqual(["/?filter[name]=ada&page[size]=5", "/?q={a,b}"]);
+    } finally {
+      server.close();
+    }
   });
 
   it("falls back to the whole page when there is no article, and marks a near-empty page with scripts as thin", async () => {

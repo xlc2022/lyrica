@@ -33,6 +33,7 @@ export * from "./delegation.ts";
 export * from "./workspace/index.ts";
 export * from "./workspace/mullvad.ts";
 export * from "./web.ts";
+export * from "./tool-schema.ts";
 export * from "./browse.ts";
 export * from "./kiwix.ts";
 

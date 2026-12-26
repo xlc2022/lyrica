@@ -157,12 +157,12 @@ export function MessageMenu({ n, role, rewinder, model, branch }: {
 }
 
 /** Editing one of the user's messages in place: the edited text is sent, and what followed is replaced. The box stays, with its text, until its owner closes it. */
-export function EditBox({ text, onSend, onCancel }: { text: string; onSend: (text: string) => Promise<unknown>; onCancel: () => void }) {
+export function EditBox({ text, onChange, onSend, onCancel }: { text: string; onChange?: (text: string) => void; onSend: (text: string) => Promise<unknown>; onCancel: () => void }) {
   const [value, setValue] = useState(text);
   const [run, busy] = useAction();
   return (
     <form className="edit-box" onSubmit={(e) => { e.preventDefault(); if (value.trim() && !busy) void run(() => onSend(value)); }}>
-      <textarea rows={3} aria-label="Edit your message" value={value} autoFocus onChange={(e) => setValue(e.target.value)} />
+      <textarea rows={3} aria-label="Edit your message" value={value} autoFocus onChange={(e) => { setValue(e.target.value); onChange?.(e.target.value); }} />
       <div className="row">
         <button type="submit" disabled={busy || !value.trim()}>Save</button>
         <button type="button" onClick={onCancel}>Cancel</button>

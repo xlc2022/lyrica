@@ -33,6 +33,28 @@ export function useAlive(): RefObject<boolean> {
   return alive;
 }
 
+/** What was typed or opened in cards that are drawn afresh when a stored message replaces its live copy, by the card's key. In memory only. */
+export type Kept = Map<string, unknown>;
+
+/** State that a card's next copy takes over from `kept`. Without `kept`, plain state. */
+export function useKept<T>(kept: Kept | undefined, key: string, initial: T): [T, (value: T) => void] {
+  const [value, setValue] = useState<T>(() => (kept?.has(key) ? kept.get(key) as T : initial));
+  return [value, (next) => { kept?.set(key, next); setValue(next); }];
+}
+
+/** Hands the focus and the caret of a card's text field to the field that replaces it, so typing goes on. */
+export function useKeptFocus<E extends HTMLInputElement | HTMLTextAreaElement>(kept: Kept | undefined, key: string): RefObject<E | null> {
+  const field = useRef<E>(null);
+  useLayoutEffect(() => {
+    const el = field.current;
+    const caret = kept?.get(key) as [number, number] | undefined;
+    kept?.delete(key);
+    if (caret && el) { el.focus({ preventScroll: true }); el.setSelectionRange(...caret); }
+    return () => { if (el && document.activeElement === el) kept?.set(key, [el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length]); };
+  }, [kept, key]);
+  return field;
+}
+
 /** Runs a request, tracking whether it's in flight and its error in plain words. */
 export function useAction(): [(fn: () => Promise<unknown>) => Promise<boolean>, boolean, string] {
   const [busy, setBusy] = useState(false);

@@ -1526,7 +1526,10 @@ local/cloud chip and preset, then each model host's state as a dot and word.
   ends and the stored copy replaces the live one: a call by its ID in
   the conversation; open live reasoning holds its text so far
   (`openThoughts`), and the stored copy with that text opens and takes
-  it, so later reasoning in the same words stays closed. A reply made only of markers
+  it, so later reasoning in the same words stays closed. A root step's or
+  secret's field, Keep for, a subagent's opened work and the text and caret in
+  its message box pass to the stored copy the same way (`Env.kept`, `useKept`
+  in `ui.tsx`), in the page's memory only; a card that closes drops its secret. A reply made only of markers
   (`isMarker` on every part: thinking, recall, remember, and tools other
   than delegate, propose_plan, image and a threads card other than steps
   or a poll) renders bare, with no header line or action row
