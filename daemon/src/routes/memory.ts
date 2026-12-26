@@ -7,7 +7,7 @@ import {
 import type * as Api from "../api.ts";
 import { HttpError, route, sendStream, type Request, type Route } from "../http.ts";
 import type { Lyricad } from "../lyricad.ts";
-import { importMemoryFile, memoryLyricaFile } from "../transfer.ts";
+import { importMemoryFile, memoryExportInfo, memoryLyricaFile } from "../transfer.ts";
 import { historyQuery } from "../history.ts";
 import { useCounts } from "../memory-use.ts";
 import { DISPLAY_DEFAULTS, author, checkPool, display, linkFor, owner, pick, poolOf, shownPools } from "./shared.ts";
@@ -266,6 +266,12 @@ export function memoryRoutes(c: RouteContext): Route[] {
       const items = body.items.map((i) => ({ pool: checkPool(i?.pool), id: String(i?.id ?? "") }));
       if (items.some((i) => !shown.includes(i.pool))) throw new HttpError(404, "no such memory");
       return owner(d, user, (o) => exportMemories(o, items));
+    }),
+    route("GET", `${u}/memory/export`, (r): Api.MemoryExportInfo => {
+      const user = d.userFor(r);
+      const pool = checkPool(r.query.get("pool"));
+      if (!shownPools(display(d, user.id)).includes(pool)) throw new HttpError(404, "no such memory");
+      return memoryExportInfo(d, user, pool);
     }),
     // The Memory page's Export…: a pool's pages outside projects as a Lyrica file of pages only, saved as it arrives.
     route("GET", `${u}/memory/export/lyrica`, (r) => {

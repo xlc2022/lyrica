@@ -61,6 +61,23 @@ async function openThread(s: Awaited<ReturnType<typeof setup>>, pool: "general" 
 }
 
 describe("skills", () => {
+  it("say before the approval, once per local-only thread, that the skill will reach cloud models", async () => {
+    const s = await setup();
+    await s.ada.patch(`${s.path}/settings`, { localOnly: true });
+    await s.save();
+    const caution = "Written in a local-only thread. Approving will let cloud models read this skill.";
+    const first = async () => (await s.ada.get<Skills>(`${s.u}/skills`)).body.skills[0]!;
+    expect((await first()).caution).toBe(caution);
+    const note = (await s.ada.get<NotificationPage>(`${s.u}/notifications`)).body.items.find((n) => n.id.startsWith("skill:"));
+    expect(note?.detail).toBe(`${caution} ${draft.description}`);
+    await s.ada.post(`${s.u}/skills/general/${draft.name}/approve`);
+    expect(await first()).toMatchObject({ state: "active" });
+    expect((await first()).caution).toBeUndefined();
+    await s.save({ ...draft, name: "second-check" }, "call_second");
+    expect((await s.ada.get<Skills>(`${s.u}/skills`)).body.skills.filter((k) => k.state === "waiting")).toEqual([expect.not.objectContaining({ caution: expect.anything() })]);
+    s.stream.close();
+  });
+
   it("wait for the person's approval when the agent saves one, then show in every thread's prompt", async () => {
     const s = await setup();
     await s.save();

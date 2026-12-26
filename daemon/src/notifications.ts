@@ -6,6 +6,7 @@ import type * as Api from "./api.ts";
 import { approvalSummary } from "./approvals.ts";
 import { BUILD, type Lyricad } from "./lyricad.ts";
 import { planWaits } from "./plan-waits.ts";
+import { skillCaution } from "./routes/shared.ts";
 import { readUpdates } from "./updates.ts";
 
 const POOLS: Pool[] = ["general", "private"];
@@ -169,13 +170,15 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
     }
     // The agent's skills waiting for approval, in the pools the display shows. A draft from a project thread keeps its
     // project: it offers a project skill and a universal one; outside a project it offers Approve and Decline.
+    const local = new Set(s.models.localOnlyThreads(user.id));
     for (const sk of pools.flatMap((p) => o[p].skills.all())) {
       if (sk.state !== "waiting") continue;
       const path = `${u}/skills/${sk.pool}/${encodeURIComponent(sk.name)}`;
       const projectTitle = sk.project ? (o[sk.pool].getThread(sk.project)?.title || "New project") : undefined;
+      const caution = skillCaution(o[sk.pool].skills, sk, local);
       out.push({
         id: `skill:${sk.pool}/${sk.name}`, type: "suggestion",
-        title: projectTitle ? `A new skill for ${projectTitle}: ${sk.name}` : `A new skill: ${sk.name}`, detail: sk.description.slice(0, DETAIL),
+        title: projectTitle ? `A new skill for ${projectTitle}: ${sk.name}` : `A new skill: ${sk.name}`, detail: [caution, sk.description.slice(0, DETAIL)].filter(Boolean).join(" "),
         scope: sk.pool, decision: true, section: "settings/skills", ...(sk.thread ? { thread: { pool: sk.pool, id: sk.thread } } : {}), at: sk.at,
         actions: sk.project ? [
           { label: "Save project skill", method: "POST", path: `${path}/approve`, body: { scope: "project", call: sk.call } },

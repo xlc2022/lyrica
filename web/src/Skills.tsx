@@ -40,6 +40,7 @@ export function SkillsSection({ ctx }: { ctx: ShellContext }) {
             <SkillHead skill={s} />
             <p>{s.description}</p>
             <Steps id={`${s.pool}/${s.name}/${s.state}/${s.project ?? "universal"}`} body={s.body} />
+            {s.caution && <p>{s.caution}</p>}
             <div className="row">
               {s.state === "waiting" && (s.project ? <>
                 <button type="button" disabled={busy} onClick={() => answer(s, "approve", "project")}>Save project skill</button>
@@ -229,6 +230,7 @@ export function SkillCard({ args, call, userId }: { args: unknown; call: string;
       </div>
       {a.description && <p>{a.description}</p>}
       <Steps id={`call:${call}`} body={a.body ?? ""} />
+      {skill?.caution && <p>{skill.caution}</p>}
       {waiting && <div className="row">
         {skill?.project ? <>
           <button type="button" disabled={busy} onClick={() => answer("approve", "project")}>Save project skill</button>

@@ -5,7 +5,7 @@ import { DraftReplaced, exportSkills, importSkills, checkImport, type Pool } fro
 import type * as Api from "../api.ts";
 import { HttpError, route, type Request, type Route } from "../http.ts";
 import type { Lyricad } from "../lyricad.ts";
-import { display, shownPools } from "./shared.ts";
+import { display, shownPools, skillCaution } from "./shared.ts";
 
 /**
  * The user's skills: list, add their own, approve or decline the agent's, remove, and export or import. Each pool's
@@ -22,7 +22,11 @@ export function skillRoutes(d: Lyricad, u: string): Route[] {
     const pools = shownPools(display(d, userId)).map((p) => {
       const view = s().memory.openThreadView(userId, p);
       try {
-        const skills = view.own.skills.all().map((sk) => sk.project ? { ...sk, projectTitle: view.own.getThread(sk.project)?.title } : sk);
+        const local = new Set(p === "general" ? s().models.localOnlyThreads(userId) : []);
+        const skills = view.own.skills.all().map((sk) => {
+          const caution = skillCaution(view.own.skills, sk, local);
+          return { ...sk, ...(sk.project ? { projectTitle: view.own.getThread(sk.project)?.title } : {}), ...(caution ? { caution } : {}) };
+        });
         return { skills: skills as Api.SkillInfo[], declined: view.own.skills.declinedCalls() };
       } finally { view.close(); }
     });

@@ -95,6 +95,12 @@ export class SkillLibrary {
     return (this.db.prepare("SELECT call FROM skills WHERE state = 'declined' AND call IS NOT NULL").all() as { call: string }[]).map((r) => r.call);
   }
 
+  /** True for a waiting draft that is the first its thread asks about: no draft of the thread was answered, and none waits longer. */
+  firstOfThread(sk: Pick<Skill, "thread" | "call">): boolean {
+    const row = this.db.prepare("SELECT state, call FROM skills WHERE thread = ? ORDER BY state = 'waiting', at, rowid LIMIT 1").get(sk.thread) as { state: SkillState; call: string | null } | undefined;
+    return row?.state === "waiting" && row.call === sk.call;
+  }
+
   /** Every active skill of the pool, universal and project ones. */
   active(): Skill[] {
     return (this.db.prepare("SELECT * FROM skills WHERE state = 'active' ORDER BY name, project").all() as Row[]).map(this.toSkill);

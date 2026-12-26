@@ -2,7 +2,7 @@
 
 import {
   CLOUD_IMAGE_PROVIDERS, AuthError, isPlan, WrongPassword, firstLine, splitId, type Author, type Endpoint, type ModelRef,
-  type Offering, type OwnerView, type Pool, type Thread, type User, modelName, serverZone, type ByteRange,
+  type Offering, type OwnerView, type Pool, type Thread, type User, modelName, serverZone, type ByteRange, type Skill, type SkillLibrary,
 } from "@lyrica/core";
 import type * as Api from "../api.ts";
 import { HttpError, statusOf, type Request } from "../http.ts";
@@ -220,6 +220,15 @@ export async function startSleep(d: Lyricad, user: User, pool: Pool, confirmed: 
   }
   void run.catch((err: Error) => d.log(`sleep failed: ${err.name}`));
   return { started: true };
+}
+
+/**
+ * What saving a waiting draft from a local-only General thread (one of `local`) does, said wherever it can be saved:
+ * a skill is read by every thread of its scope. Only the thread's first draft says it. A project skill of a local-only project stays with local models.
+ */
+export function skillCaution(skills: SkillLibrary, sk: Skill, local: ReadonlySet<string>): string | undefined {
+  if (sk.pool !== "general" || sk.state !== "waiting" || !sk.thread || !local.has(sk.thread) || !skills.firstOfThread(sk)) return undefined;
+  return `Written in a local-only thread. ${!sk.project ? "Approving" : local.has(sk.project) ? "Saving it as a universal skill" : "Saving it"} will let cloud models read this skill.`;
 }
 
 /** The pools the display filters show. */

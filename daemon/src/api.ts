@@ -2429,10 +2429,13 @@ export interface MemoryMarked { id: string; kind: "line" | "page" | "entry" | "t
  * GET /api/u/:userId/memory/export/lyrica?pool= → a Lyrica file of pages only (`LyricaFileHeader.kind` `memory`) as a
  * download: every page of `pool` outside projects. A project's pages travel in its own Lyrica file. Only a pool the
  * display shows.
+ * GET /api/u/:userId/memory/export?pool= → MemoryExportInfo: what the dialog says before that download.
  * POST /api/u/:userId/memory/export → MemoryExport (`lyrica mem export`): the pages, whole, and lines in `items` as
  * Markdown, each line under its page's header; other kinds are counted in `skipped`. Only pools the display shows.
  */
 export interface MemoryExportRequest { items: { pool: Pool; id: string }[] }
+/** `localOnly`: the lines in the file that are kept from cloud models now, as words of local-only threads. An import doesn't keep that. */
+export interface MemoryExportInfo { localOnly: number }
 export interface MemoryExport { name: string; markdown: string; count: number; pages: number; skipped: number }
 /**
  * POST /api/u/:userId/memory/import?pool= → MemoryImportResult. The body is a Lyrica file of pages only
@@ -2977,6 +2980,8 @@ export interface SkillInfo {
   projectTitle?: string;
   thread?: string;
   call?: string;
+  /** On the first draft of a local-only General thread, while it waits: what saving it does, in words, to show before the choice. */
+  caution?: string;
   at: string;
 }
 /**
