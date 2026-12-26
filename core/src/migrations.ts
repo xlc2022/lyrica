@@ -211,9 +211,9 @@ CREATE TABLE IF NOT EXISTS push_sent (id TEXT PRIMARY KEY, at INTEGER NOT NULL);
 
 /**
  * The schema every database is at or past. self: the release of 2026-12-14, when every deployment was installed fresh.
- * user: 33 and pool: 27, of 2026-12-26; no deployment holds an older one to keep.
+ * user: 33 and pool: 28, of 2026-12-26; no deployment holds an older one to keep.
  */
-export const FLOOR: Record<DbKind, number> = { self: 5, user: 33, pool: 27 };
+export const FLOOR: Record<DbKind, number> = { self: 5, user: 33, pool: 28 };
 
 export const STEPS: Record<DbKind, MigrationStep[]> = {
   self: [{

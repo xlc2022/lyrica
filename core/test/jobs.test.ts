@@ -94,7 +94,7 @@ describe("Jobs", () => {
     jobs.start(thread, "sandbox", target, "slow-login", "/workspace", undefined, { mask: secretMasks(Buffer.from("hunter2-secret")) });
     await tick();
     running.get("slow-login")!.onData(Buffer.from("before hunter2-secret then"));
-    jobs.stop(thread, "j1");
+    await jobs.stop(thread, "j1");
     running.get("slow-login")!.onData(Buffer.from(" after hunter2-secret end"));
     expect(jobs.output(thread, "j1")!.output).toBe("before [secret] then");
   });
@@ -155,6 +155,14 @@ describe("Jobs", () => {
     await tick(); await tick();
     expect(ended[1]).toMatchObject({ state: "failed", reason: expect.stringMatching(/host key changed/) });
     expect(running.has("uptime")).toBe(false);
+    // Each try takes the machine as Settings has it now: one that was removed ends the wait.
+    let removed = false;
+    jobs.start(thread, "lunasa", () => { if (removed) throw new Error("no machine lunasa"); return target; }, "uptime", async () => { throw new Error("ssh lunasa: connect ECONNREFUSED"); });
+    await tick(); await tick();
+    expect(jobs.list(thread).at(-1)).toMatchObject({ state: "running", waiting: true });
+    removed = true;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(ended[2]).toMatchObject({ state: "failed", reason: "no machine lunasa" });
   });
 
   it("takes a machine as answering only after a round trip, dropping a connection that failed but not a busy one", async () => {
@@ -169,7 +177,7 @@ describe("Jobs", () => {
         ? new Promise((_r, reject) => o.signal?.addEventListener("abort", () => reject(new Error("timed out"))))
         : state === "refused" ? Promise.reject(new Error("ssh nautica: read ECONNRESET")) : Promise.resolve({ exitCode: 0 }) } }),
     } as unknown as ExecutionTarget;
-    const ready = machineReady(target, 10);
+    const ready = () => machineReady(target, 10);
     await expect(ready()).rejects.toThrow(/timed out/);
     expect(reconnects).toHaveLength(0);
     state = "refused";
@@ -181,7 +189,7 @@ describe("Jobs", () => {
     const ended: JobInfo[] = [];
     const jobs = new Jobs((_t, job) => ended.push(job), 5);
     const { target: runner, running } = fakeTarget();
-    jobs.start(thread, "nautica", runner, "nvidia-smi", machineReady(target, 10));
+    jobs.start(thread, "nautica", runner, "nvidia-smi", ready);
     await new Promise((r) => setTimeout(r, 30));
     state = "refused";
     await new Promise((r) => setTimeout(r, 60));
@@ -199,10 +207,10 @@ describe("Jobs", () => {
     expect(() => jobs.start(thread, "sandbox", target, "one more", "/workspace")).toThrow(/already has 4 background commands running/);
     // Another thread has its own count.
     expect(jobs.start({ ...thread, threadId: "t2" }, "sandbox", target, "elsewhere", "/workspace").id).toBe("j1");
-    expect(jobs.stop(thread, "j2")).toBe(true);
+    expect(await jobs.stop(thread, "j2")).toEqual({ stopped: true });
     await tick();
     expect(ended.map((j) => [j.id, j.state])).toEqual([["j2", "stopped"]]);
-    expect(jobs.stop(thread, "j2")).toBe(false);
+    expect(await jobs.stop(thread, "j2")).toEqual({ stopped: false });
     expect(jobs.output(thread, "j9")).toBeUndefined();
   });
 

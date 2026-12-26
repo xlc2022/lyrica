@@ -17,8 +17,13 @@ import { decoder, encode, MAX_BODY, type Frame } from "./ssh-frames.ts";
 const send = (head: object, body?: Buffer) => { process.stdout.write(encode(head, body)); };
 const client = new ssh2.Client();
 const streams = new Map<number, ClientChannel>();
+/** Commands whose channel is still opening, and whether each was stopped meanwhile. */
+const opening = new Map<number, boolean>();
 let sftp: SFTPWrapper | undefined;
 let answerHostKey: ((ok: boolean) => void) | undefined;
+/** The host key asked about: lyricad's yes to it holds for the connection, which shows it again each time the session's keys are renewed. */
+let shown: Buffer | undefined;
+let accepted = false;
 /** The private key: lyricad sends it only with its yes to the host key. */
 let key: Buffer | undefined;
 
@@ -44,6 +49,7 @@ function connect(head: Frame["head"]): void {
     keepaliveCountMax: 4,
     agent: undefined,
     hostVerifier: (hostKey: Buffer, verify: (ok: boolean) => void) => {
+      if (accepted) return verify(shown!.equals(hostKey));
       // Strict key exchange (the Terrapin fix) is required, not just preferred: checked
       // here, where ssh2 has settled it, before the host key is judged or anything is sent.
       if ((client as unknown as { _protocol?: { _strictMode?: boolean } })._protocol?._strictMode !== true) {
@@ -51,6 +57,7 @@ function connect(head: Frame["head"]): void {
         return verify(false);
       }
       answerHostKey = verify;
+      shown = Buffer.from(hostKey);
       send({ ev: "hostkey" }, hostKey);
     },
     // Runs only after the host key was accepted, which is when lyricad sends the key.
@@ -62,6 +69,8 @@ function connect(head: Frame["head"]): void {
     },
   });
 }
+
+const end = (stream: ClientChannel) => { stream.signal("KILL"); stream.close(); };
 
 const statsOf = (st: Stats) => ({ mode: st.mode, uid: st.uid, gid: st.gid, symlink: st.isSymbolicLink(), size: st.size, file: st.isFile() });
 
@@ -114,7 +123,10 @@ function request(id: number, head: Frame["head"], body: Buffer): void {
       try { return s.ext_openssh_rename(path, to, (err) => done(err)); } catch { return s.rename(path, to, (err) => done(err)); }
     }
     case "exec": {
+      opening.set(id, false);
       client.exec(String(head.command), (err, stream) => {
+        const stopped = opening.get(id);
+        opening.delete(id);
         if (err) return done(err);
         streams.set(id, stream);
         // A secret from a card is the command's whole input: written, then the input ends. With `after`, it waits until
@@ -136,13 +148,14 @@ function request(id: number, head: Frame["head"], body: Buffer): void {
           streams.delete(id);
           done(null, { code: typeof code === "number" ? code : null });
         });
+        if (stopped) end(stream);
       });
       return;
     }
     case "kill": {
-      const stream = streams.get(Number(head.target));
-      stream?.signal("KILL");
-      stream?.close();
+      const target = Number(head.target), stream = streams.get(target);
+      if (stream) end(stream);
+      else if (opening.has(target)) opening.set(target, true);
       return done(null);
     }
     default: return done(new Error(`unknown request ${String(head.op)}`));
@@ -153,6 +166,7 @@ const feed = decoder(({ head, body }) => {
   if (head.op === "connect") return connect(head);
   if (head.op === "hostkey") {
     if (head.ok === true && body.length) key = body;
+    accepted = head.ok === true && !!answerHostKey;
     answerHostKey?.(head.ok === true);
     answerHostKey = undefined;
     return;

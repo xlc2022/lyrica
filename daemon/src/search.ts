@@ -1,7 +1,7 @@
 // Message search for the sidebar (docs/daemon.md "Search"): the search index's
 // entries, through the owner view, as hits the browser marks without guessing.
 // Message text goes only into the response, never into a log.
-import { FROM_PARENT, ROUTINE, WAKEUP, searchWords, stripCitations, type MessageHit, type OwnerView, type Pool } from "@lyrica/core";
+import { FROM_PARENT, ROUTINE, WAKEUP, searchWords, stripCitations, UNSPACED, type MessageHit, type OwnerView, type Pool } from "@lyrica/core";
 import type { Display, SearchHit } from "./api.ts";
 
 export const SEARCH_PAGE = 50;
@@ -68,23 +68,31 @@ export function snippetOf(text: string, words: string[]): { snippet: string; mar
   return { snippet: cut, marks: marksIn(cut, words).map((m) => [m.start, m.end]) };
 }
 
-/** Every word of `s` that starts with one of `words`, as far as the matching part goes. */
+/** The words of a text as the index holds them: a character of an unspaced script is one of its own. */
+const INDEXED = new RegExp(`[${UNSPACED}]\\p{M}*|(?:(?![${UNSPACED}])[\\p{L}\\p{N}\\p{M}])+`, "gu");
+
+/** Every place in `s` where a word starts with one of `words`, as far as the matching part goes. */
 function marksIn(s: string, words: string[]): { start: number; end: number; word: string }[] {
   const out: { start: number; end: number; word: string }[] = [];
-  for (const m of s.matchAll(/[\p{L}\p{N}][\p{L}\p{N}\p{M}]*/gu)) {
-    const token = fold(m[0]);
+  const longest = Math.max(...words.map((w) => w.length));
+  let end = 0;
+  for (const m of s.matchAll(INDEXED)) {
+    if (m.index < end) continue;
+    // Enough of what follows to hold the longest word with an accent on every letter.
+    const from = s.slice(m.index, m.index + longest * 3), token = fold(from);
     const word = words.filter((w) => token.startsWith(w)).sort((a, b) => b.length - a.length)[0];
     if (!word) continue;
     // Walk the original characters until their folded form covers the word.
     let len = 0, folded = "";
-    for (const ch of m[0]) {
+    for (const ch of from) {
       folded += fold(ch);
       len += ch.length;
       if (folded.length >= word.length) break;
     }
     // Trailing accents belong to the last letter marked.
-    while (len < m[0].length && /\p{M}/u.test(m[0][len]!)) len++;
-    out.push({ start: m.index, end: m.index + len, word });
+    while (m.index + len < s.length && /\p{M}/u.test(s[m.index + len]!)) len++;
+    end = m.index + len;
+    out.push({ start: m.index, end, word });
   }
   return out;
 }

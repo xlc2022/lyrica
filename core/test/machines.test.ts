@@ -326,7 +326,7 @@ describe("machines", () => {
     await workspace.targetFor(thread("g"), "nas").ops().bash.exec("uptime", "/", { onData: () => {} });
     // In its own session (groupRun), so a stop takes what it started; a machine with no setsid runs it as written.
     expect(fake.commands).toHaveLength(1);
-    expect(fake.commands[0]).toMatch(/^export PATH="\$PATH:\/usr\/sbin:\/sbin" && cd '\/home\/lyrica' && if command -v setsid .* setsid "\$s" -c 'exec <\/dev\/null; uptime' <&3 3<&- & .* else exec <\/dev\/null; uptime\nfi$/s);
+    expect(fake.commands[0]).toMatch(/^export PATH="\$PATH:\/usr\/sbin:\/sbin" && cd '\/home\/lyrica' && if command -v setsid .* setsid \/bin\/sh -c '.*exec "\$0" -c "\$1"' "\$s" 'exec <\/dev\/null; uptime' <&3 3<&- & .* else exec <\/dev\/null; uptime\nfi$/s);
     expect(settings.machine("nas")!.state?.kind).toBe("online");
   });
 
@@ -351,6 +351,13 @@ describe("machines", () => {
     expect(settings.machine("nas")!.state?.kind).toBe("online");
     workspace.updateMachine(thread("g").userId, "nas", { address: "lyrica@10.0.0.9" });
     expect(settings.machine("nas")!.state).toBeNull();
+    // A new limit or folder keeps the connection, and the commands running on it; a new address is another connection.
+    await run();
+    const connected = fake.connects.length;
+    workspace.updateMachine(thread("g").userId, "nas", { limit: "auto", root: "/srv" });
+    await run();
+    expect(fake.connects).toHaveLength(connected);
+    expect(fake.commands.at(-1)).toContain("cd '/srv'");
     // A name that no longer resolves is unreachable too.
     workspace.updateMachine(thread("g").userId, "nas", { address: "lyrica@gone.invalid" });
     await expect(run()).rejects.toThrow();
