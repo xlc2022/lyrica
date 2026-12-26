@@ -91,11 +91,18 @@ export function useThread(userId: string, pool: Pool, threadId: string) {
     let retry: ReturnType<typeof setTimeout> | undefined;
     let delay = 1000;
     let stopped = false;
+    let greeted = false;
     const open = () => {
       es = new EventSource(`${base}/events`);
       for (const type of EVENT_TYPES) {
         es.addEventListener(type, (m: MessageEvent<string>) => {
-          if (type === "hello") { setConnected(true); delay = 1000; }
+          if (type === "hello") {
+            setConnected(true);
+            delay = 1000;
+            // Jobs that started or ended while the stream was away sent it nothing.
+            if (greeted) jobsChanged(base);
+            greeted = true;
+          }
           try {
             const e = JSON.parse(m.data) as ThreadEvent;
             // A running command's output and the Jobs list go to the views that show them, not to the conversation's state.

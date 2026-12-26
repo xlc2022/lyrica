@@ -1,6 +1,7 @@
 // Deleting a thread (docs/memory.md, "Deletion"; principle 1): nothing of it is
 // left in user.db or its pool, whatever table a later change adds.
-import { describe, expect, it } from "vitest";
+import { connect } from "node:net";
+import { describe, expect, it, vi } from "vitest";
 import type { Borrowed, Db } from "@lyrica/core";
 import { lineOn } from "../../core/test/helpers.ts";
 import { fakeOpenAI } from "../../core/test/fake-openai.ts";
@@ -16,6 +17,31 @@ function holding(db: Borrowed, needle: string): string[] {
 }
 
 describe("deleting a thread", () => {
+  it("writes nothing more to a view of it that no longer reads", async () => {
+    const rt = await runtime();
+    const { base, d } = await daemon(rt);
+    await browser(base).post("/api/unlock", { passphrase: "passphrase" });
+    const ada = await login(base, "ada", "pw");
+    const thread = (await ada.post<ThreadSummary>(`/api/u/${rt.ada.id}/threads`, { pool: "general" })).body;
+    const path = `/api/u/${rt.ada.id}/threads/general/${enc(thread.id)}`;
+    const errors: string[] = [];
+    const caught = (err: NodeJS.ErrnoException) => { errors.push(err.code ?? err.message); };
+    process.on("uncaughtException", caught);
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    const { hostname, port } = new URL(base);
+    const phone = connect(Number(port), hostname);
+    try {
+      phone.on("error", () => {});
+      await new Promise<void>((resolve) => { phone.once("data", () => { phone.pause(); resolve(); }); phone.write(`GET ${path}/events HTTP/1.1\r\nHost: ${new URL(base).host}\r\nCookie: ${ada.cookie}\r\n\r\n`); });
+      const hosted = d.services!.host.get(rt.ada.id, "general", thread.id);
+      for (let i = 0; i < 90; i++) hosted.publish({ type: "received", text: "x".repeat(100_000) });
+      expect((await ada.del(path)).status).toBe(200);
+      vi.advanceTimersByTime(60_000);
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(errors).toEqual([]);
+    } finally { phone.destroy(); vi.useRealTimers(); process.off("uncaughtException", caught); }
+  });
+
   it("leaves no row naming it in user.db or its pool", async () => {
     const rt = await runtime();
     const { base, d } = await daemon(rt);

@@ -93,15 +93,16 @@ export class Wakeups {
     return { dueAt };
   }
 
-  /** A wake-up lyricad sets for a thread (a plan's limit cut its turn off), outside the agent's own wake-up limits. */
+  /** A wake-up lyricad sets for a thread (a plan's limit cut its turn off, or it was closed while something waited in it), outside the agent's own wake-up limits. */
   resume(userId: string, pool: Pool, thread: string, dueAt: Date, note: string): void {
     const view = this.o.memory.openThreadView(userId, pool);
     try {
       // One such resume per thread: a later cut-off moves it rather than adding another.
       const moved = view.own.wakeups(thread).filter((w) => w.note === note).map((w) => (view.own.removeWakeups(thread, w.id), w.id));
       const id = view.own.addWakeup(thread, dueAt.toISOString(), note, new Date().toISOString());
-      const due = (this.due.get(userId) ?? []).filter((d) => d.pool !== pool || !moved.includes(d.id));
-      this.due.set(userId, [...due, { id, dueAt: dueAt.toISOString(), pool, thread, ...limitMark(note) }]);
+      // Set while the user is being locked, it is only stored: `load` brings it back at the next login.
+      const due = this.due.get(userId)?.filter((d) => d.pool !== pool || !moved.includes(d.id));
+      if (due) this.due.set(userId, [...due, { id, dueAt: dueAt.toISOString(), pool, thread, ...limitMark(note) }]);
     } finally {
       view.close();
     }

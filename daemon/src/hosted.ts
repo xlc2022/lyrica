@@ -76,6 +76,9 @@ import { heldNote, NOT_HELD, PermissionQueue, shownIn, type Done, type Ended } f
 
 const CHILD_WAKE = "lyrica-child-wake";
 
+/** The wake-up of a thread closed while something waited in it for a model. */
+const HELD_RESUME = "Lyrica was locked or restarted while this thread waited for a model. Read what came since your last reply, and go on.";
+
 /**
  * A child wake's words. It names no thread: a mention would bring that thread's past entries into recall, and the
  * notices themselves, just above, say who and what. A wake goes only for notices after the last reply (children.ts).
@@ -95,7 +98,7 @@ function joinPending(items: readonly PendingText[]): PendingText | undefined {
   return { text: items.map((q) => q.text).join("\n\n"), ...(items.some((q) => q.generated) && { generated: true }) };
 }
 
-interface Opened { session: AgentSession; view: PoolView; meter: ContextMeter; tones: Tones; dispose(): void; title(): Promise<string | undefined>; prepare(opts?: { retry?: boolean; deferRecord?: (record: () => void) => void }): Promise<unknown> }
+interface Opened { session: AgentSession; view: PoolView; meter: ContextMeter; tones: Tones; dispose(): void; title(): Promise<string | undefined>; prepare(opts?: { retry?: boolean; forCompaction?: boolean; deferRecord?: (record: () => void) => void }): Promise<unknown> }
 
 /** A Pi prompt and its entries are provisional until the first request leaves the session. */
 interface PendingDispatch {
@@ -319,12 +322,17 @@ export class ThreadHost {
     this.threads.get(`${userId}/${pool}/${threadId}`)?.delivered(content, details);
   }
 
-  /** Threads with a turn running or a message waiting to be sent: what an update's drain waits for. */
+  /** Threads with a turn running: what an update's drain waits for. A message that waits for a model or an answer isn't one; it goes after the restart (`close`). */
   working(): { userId: string; pool: Pool; threadId: string }[] {
-    return [...this.threads].filter(([, t]) => t.working).map(([k]) => {
+    return [...this.threads].filter(([, t]) => t.busy).map(([k]) => {
       const [userId, pool, ...rest] = k.split("/");
       return { userId: userId!, pool: pool as Pool, threadId: rest.join("/") };
     });
+  }
+
+  /** The user's threads where something waits for a plan's usage limit to reset, with no wake-up of its own (wakeups.ts). */
+  waitingForPlans(userId: string): { pool: Pool; thread: string }[] {
+    return [...this.threads.values()].filter((t) => t.userId === userId && t.planWaits).map((t) => ({ pool: t.pool, thread: t.threadId }));
   }
 
   /** Whether a turn is running in the thread, without creating a record. */
@@ -357,7 +365,7 @@ export class ThreadHost {
   /** Drops one thread's record, after it is forgotten. */
   async forget(userId: string, pool: Pool, threadId: string): Promise<void> {
     const key = `${userId}/${pool}/${threadId}`;
-    await this.threads.get(key)?.close();
+    await this.threads.get(key)?.close(false);
     this.threads.delete(key);
     this.withdrawHeld(userId, pool, threadId);
   }
@@ -413,6 +421,8 @@ export class HostedThread {
   private held: NodeJS.Timeout | undefined;
   /** The turn's model has no known context window: the queued messages wait for the person to set one (`answerContext`). */
   private contextAsk: Api.ContextAsk | undefined;
+  /** The plan at its usage limit that what waits here waits for (`hold`). */
+  private limitedPlan: string | undefined;
   /** A wake that came while nothing could answer: it goes, as a wake, once something can. */
   private heldWake: string | undefined;
   /** Settings changed during a turn: reopen the session once it ends. */
@@ -638,6 +648,8 @@ export class HostedThread {
       this.end();
       if (err instanceof Offline && !stopped) {
         this.hold(text, err);
+        // A view that opened meanwhile shows Stop until this.
+        this.emit({ type: "turn_end", aborted: false });
         return { queued: true };
       }
       if (waited.length) {
@@ -692,7 +704,7 @@ export class HostedThread {
     const index = this.queued.findIndex((item) => item.id === id && !item.generated);
     if (index < 0) return false;
     this.queued.splice(index, 1);
-    if (!this.hasHeldInput()) this.unhold();
+    if (!this.hasHeldInput()) { this.unhold(); this.waitsForPlan(undefined); }
     // The set-up message it was picked for may be the one deleted.
     if (!this.queued.length && !this.busy) this.dropRecentWork();
     this.emit({ type: "queue", queued: [...this.queued], deleted: true });
@@ -808,8 +820,8 @@ export class HostedThread {
 
   /** Answers to held requests the agent hasn't been told yet, each with the thread whose grant its yes left. */
   private answers: { note: string; grant?: string }[] = [];
-  /** The grants of the answers the running turn was told: they end with it. */
-  private answering: string[] = [];
+  /** The answers the running turn was told: their grants end with it, and they wait again if nothing could answer. */
+  private answering: { note: string; grant?: string }[] = [];
 
   /**
    * The person answered a held request: the agent hears it as a wake, now, or
@@ -825,14 +837,18 @@ export class HostedThread {
 
   private async tellAnswers(): Promise<void> {
     if (this.busy || this.closed || !this.answers.length) return;
-    const told = this.answers.splice(0);
-    this.answering.push(...told.flatMap((a) => (a.grant ? [a.grant] : [])));
-    try { await this.wakeChild(told.map((a) => a.note).join("\n\n")); }
-    catch (err) { this.endGrants(); throw err; }
+    try { await this.wakeChild(""); }
+    catch (err) { this.dropAnswers(); throw err; }
+  }
+
+  /** The answers waiting go with the turn that starts now, whatever started it. */
+  private takeAnswers(): string {
+    this.answering.push(...this.answers.splice(0));
+    return this.answering.map((a) => a.note).join("\n\n");
   }
 
   /** The grants the running turn was told of end. */
-  private endGrants(): void { for (const t of this.answering.splice(0)) this.clearGrant(t); }
+  private endGrants(): void { for (const a of this.answering.splice(0)) if (a.grant) this.clearGrant(a.grant); }
 
   /** Answers the agent won't be told, and their grants, go. */
   private dropAnswers(): void { for (const a of this.answers.splice(0)) if (a.grant) this.clearGrant(a.grant); }
@@ -848,13 +864,14 @@ export class HostedThread {
   /**
    * Child notices are already delivered; wake once without inventing a user message.
    * With `note`, a wake of another kind (a job's end, a message saved while no slot was free): not a child-woken turn.
+   * An empty one is for answers to held requests alone, which every turn takes with it.
    */
   async wakeChild(note?: string): Promise<void> {
     if (this.busy || this.closed) return;
     this.begin();
     try { await this.open(); }
     catch (err) { this.end(); throw err; }
-    void this.run(CHILD_WAKE, { childWake: !note, wake: note ?? CHILD_WAKE_NOTE });
+    void this.run(CHILD_WAKE, { childWake: note === undefined, wake: note ?? CHILD_WAKE_NOTE });
   }
 
   private readonly parentReplies: string[] = [];
@@ -924,7 +941,7 @@ export class HostedThread {
   }
 
   /** Retry an unsent turn on a fresh session, including the new model's prompt and tools. */
-  private async promptTurn(next: string, wake: string | undefined): Promise<Opened | undefined> {
+  private async promptTurn(next: string, wake: string | undefined, answers: string): Promise<Opened | undefined> {
     let started = false;
     while (!this.closed && !this.aborted) {
       if (this.stale) this.discardDispatch();
@@ -941,6 +958,7 @@ export class HostedThread {
         this.steering.handWaiting(opened);
         if (!started) {
           this.emit({ type: "turn_start" });
+          this.waitsForPlan(undefined);
           this.limitNoticed.clear();
           this.limitCut = undefined;
           this.toolLimited = false;
@@ -952,9 +970,11 @@ export class HostedThread {
         prompted = true;
         // On restart, Pi may have stored prompt metadata after this still-unanswered opening.
         const last = next === OPENING ? opened.session.messages.findLast(m => m.role === "user" || m.role === "assistant") : undefined;
-        if (wake) await opened.session.sendCustomMessage({ customType: CHILD_WAKE, content: wake, display: false }, { triggerTurn: true });
-        else if (last?.role === "user" && textOf(last.content) === OPENING) { this.unsent = undefined; await this.answerOpening(opened.session); }
-        else await opened.session.prompt(next);
+        const note = [wake, answers].filter(Boolean).join("\n\n");
+        const woken = wake !== undefined;
+        if (note) await opened.session.sendCustomMessage({ customType: CHILD_WAKE, content: note, display: false }, { triggerTurn: woken });
+        if (!woken && last?.role === "user" && textOf(last.content) === OPENING) { this.unsent = undefined; await this.answerOpening(opened.session); }
+        else if (!woken) await opened.session.prompt(next);
         if (this.superseded(d)) continue;
         if (!this.closed && this.opened === opened) this.acceptDispatch(d, opened);
         return opened;
@@ -965,7 +985,7 @@ export class HostedThread {
         throw err;
       } finally {
         this.dispatch = undefined;
-        if (!d.superseded && prompted && !wake && next !== OPENING) this.dropRecentWork();
+        if (!d.superseded && prompted && wake === undefined && next !== OPENING) this.dropRecentWork();
         if (d.superseded) this.discardDispatch();
       }
     }
@@ -986,25 +1006,32 @@ export class HostedThread {
         person = false;
         let opened: Opened | undefined;
         try {
-          opened = await this.promptTurn(next, wake);
+          opened = await this.promptTurn(next, wake, this.takeAnswers());
         } catch (err) {
           if (!(err instanceof Offline) && !(err instanceof PlanWaiting) && !(err instanceof ContextUnknown)) throw err;
           // Nothing is stored yet: the messages wait, and go once a model answers again. Marked ones wait apart.
           const first = this.takeBack();
           // A wake (a child's notices, a job's end, a wake-up) isn't a message: it is kept apart and goes as a wake.
-          if (next === CHILD_WAKE) this.heldWake = wake ?? this.heldWake ?? CHILD_WAKE_NOTE;
+          if (wake) this.heldWake = wake;
+          // Nor is the person's answer to a held request: it waits with its grant, and the next turn takes it.
+          this.answers.unshift(...this.answering.splice(0));
           this.hold(joinPending([...(first ? [first] : []), ...this.queued.splice(0)]), err);
           if (err instanceof PlanWaiting) this.planWaiting(err.endpointId, err.until);
+          // A view that opened meanwhile shows Stop until this.
+          this.emit({ type: "turn_end", aborted: false });
           break;
         }
         aborted = this.aborted;
         this.heldWake = undefined;
-        if (wake) { childWake = false; wake = undefined; }
+        childWake = false;
+        wake = undefined;
         // A yes the agent was told in this turn lasts only for it.
         this.endGrants();
         // None opened: it was stopped before anything was sent.
         if (opened) {
           await this.afterTurn(opened, aborted);
+          // Stopped while it compacted: what waits doesn't start.
+          aborted = this.aborted;
           // What the turn didn't take goes next, or, if it was stopped or failed, is kept in the stored thread.
           this.steering.untake(opened);
         }
@@ -1026,9 +1053,7 @@ export class HostedThread {
         // Answers to held requests that came during the turn go next, unless the person stopped it.
         if (aborted) this.dropAnswers();
         else if (next === undefined && this.answers.length) {
-          const told = this.answers.splice(0);
-          this.answering.push(...told.flatMap((a) => (a.grant ? [a.grant] : [])));
-          wake = told.map((a) => a.note).join("\n\n");
+          wake = "";
           next = CHILD_WAKE;
         }
       }
@@ -1054,7 +1079,7 @@ export class HostedThread {
       // A turn that failed or couldn't start takes the grants it was told of; answers that came as it ended go now.
       this.endGrants();
       if (this.closing) this.dropAnswers();
-      else if (this.answers.length) queueMicrotask(() => { this.tellAnswers().catch(() => this.endGrants()); });
+      else if (this.answers.length && !this.held && !this.contextAsk) queueMicrotask(() => { this.tellAnswers().catch(() => {}); });
     }
   }
 
@@ -1085,6 +1110,7 @@ export class HostedThread {
   private hold(input: PendingText | undefined, err: Offline | PlanWaiting | ContextUnknown): void {
     if (input) this.queued.unshift(this.queueItem(input));
     this.emit({ type: "queue", queued: [...this.queued] });
+    this.waitsForPlan(err instanceof PlanWaiting ? err.endpointId : undefined);
     if (err instanceof ContextUnknown) {
       // No retry: nothing changes until the person sets the window (or sends again, which asks again).
       this.contextAsk = { offeringId: err.offeringId, model: err.model, canSet: err.canSet };
@@ -1102,18 +1128,30 @@ export class HostedThread {
     this.waitForModel(Math.max(0, err.until - Date.now()) + 60_000);
   }
 
-  private hasHeldInput(): boolean {
-    return this.queued.length > 0 || this.steering.size > 0 || this.heldWake !== undefined;
+  /** Whether what waits here waits for a plan's usage limit to reset: the thread's settings say so (plan-waits.ts), so its views read them again. */
+  private waitsForPlan(endpointId: string | undefined): void {
+    if (this.limitedPlan === endpointId) return;
+    this.limitedPlan = endpointId;
+    this.emit({ type: "settings" });
   }
 
-  /** What waits goes now: the messages in one turn, or a held wake alone as a wake. */
+  get planWaits(): boolean { return this.limitedPlan !== undefined; }
+
+  /** The plan it waits for was cleared or passed over: what waits goes now. */
+  planOver(): void { if (this.planWaits && !this.busy && this.hasHeldInput()) this.waitForModel(0); }
+
+  private hasHeldInput(): boolean {
+    return this.queued.length > 0 || this.steering.size > 0 || this.heldWake !== undefined || this.answers.length > 0;
+  }
+
+  /** What waits goes now: the messages in one turn, or a held wake or the answers to held requests alone as a wake. */
   private async sendHeld(): Promise<void> {
     // A paused or hidden project starts nothing: they wait on.
     if (this.o.paused?.(this.userId, this.pool, this.threadId)) return this.waitForModel();
     const wake = this.heldWake;
     this.heldWake = undefined;
-    if (!this.queued.length && !this.steering.size && wake) await this.wakeChild(wake);
-    else await this.start();
+    if (this.queued.length || this.steering.size) await this.start();
+    else await this.wakeChild(wake ?? "");
   }
 
   /**
@@ -1132,7 +1170,6 @@ export class HostedThread {
     if (asked) return void await this.compact(asked.notes).catch(() => {});
     try {
       if (this.hasHeldInput()) await this.sendHeld();
-      else await this.tellAnswers();
     } catch { this.keep(); }
   }
 
@@ -1243,7 +1280,14 @@ export class HostedThread {
     this.begin();
     let failed: Error | undefined, stopped = false;
     try {
-      const opened = await this.open();
+      let opened: Opened;
+      do {
+        // Settings changed since the session opened, or while it did (local-only, say): the summary goes by the ones now.
+        if (this.stale) this.dispose();
+        opened = await this.open();
+        // The model that would answer now, as a turn picks it: the first may be away.
+        await opened.prepare({ forCompaction: true });
+      } while (this.stale && !this.aborted);
       // A failure shows in the thread's error line (compactNow), so the request itself succeeds.
       if (!this.aborted) await this.compactNow(opened, { notes: notes.trim() });
       const context = opened.meter.report();
@@ -1323,6 +1367,7 @@ export class HostedThread {
     }
 
     this.unhold();
+    this.waitsForPlan(undefined);
     this.dropContextAsk();
     this.heldWake = undefined;
     const retry = this.imageRetryAbort;
@@ -2040,10 +2085,18 @@ export class HostedThread {
 
   private stopIdle(): void { if (this.idle) clearTimeout(this.idle); }
 
-  /** Stops the turn and disposes the session. Streams are told to reset. */
-  async close(): Promise<void> {
+  /**
+   * Stops the turn and disposes the session. Streams are told to reset. What waited for a model (or for the context
+   * window) is stored by the stop; with `resume`, a wake-up has the agent answer it after the restart or the next login.
+   */
+  async close(resume = true): Promise<void> {
     this.closing = true;
+    const held = !this.busy && this.hasHeldInput() ? [HELD_RESUME, ...this.answers.map((a) => a.note)].join("\n\n") : undefined;
+    if (!this.busy) this.dropAnswers();
     await this.stop().catch(() => {});
+    if (held && resume) {
+      try { this.o.resume?.(this.userId, this.pool, this.threadId, new Date(), held); } catch (err) { this.o.log(`keeping a ${this.pool} thread's wait failed: ${(err as Error).name}`); }
+    }
     this.closed = true;
     this.unhold();
     this.stopIdle();

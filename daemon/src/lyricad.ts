@@ -1218,7 +1218,7 @@ export class Lyricad implements Drainable {
     }
   }
 
-  /** What a drain waits for: turns (and messages waiting to be sent), subagent runs and sleep runs. IDs only. */
+  /** What a drain waits for: turns, subagent runs and sleep runs. IDs only. */
   busy(): BusyItem[] {
     const s = this.services;
     if (!s) return [];
