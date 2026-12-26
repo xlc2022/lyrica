@@ -1,11 +1,11 @@
 // Administration → Tailnet (docs/ux.md §6 "The tailnet"): the harness's own tailscaled, read each time. lyricad stores nothing
 // about the tailnet itself; the facts line and the state are what tailscaled reports.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { del, get, HttpError, post, put, u, type Tailnet, type TailnetJoin } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import { agentName } from "./name.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, DrawerClose, DrawerForm, ErrorText, useDismiss, useLoad } from "./ui.tsx";
+import { ConfirmDialog, DrawerClose, DrawerForm, ErrorText, useDismiss, useDrawer, useLoad } from "./ui.tsx";
 
 const cut = () => `This page is reached over the tailnet, so disconnecting would cut it off. Possible from the server's LAN address.`;
 
@@ -108,13 +108,7 @@ function JoinDrawer({ path, another, tailnet, defaultHostname, onJoined, onClose
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirm, setConfirm] = useState(false);
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    ref.current?.focus();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && !confirm && onClose();
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [onClose, confirm]);
+  const ref = useDrawer(() => { if (!confirm) onClose(); });
   const go = async (leave: boolean) => {
     setBusy(true); setError("");
     try {

@@ -13,7 +13,7 @@ import { duration } from "./Machines.tsx";
 import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, DrawerClose, DrawerForm, DrawerMenu, ErrorText, useAction, useDismiss, useLoad } from "./ui.tsx";
+import { ConfirmDialog, DrawerClose, DrawerForm, DrawerMenu, ErrorText, useAction, useDismiss, useDrawer, useLoad } from "./ui.tsx";
 
 export const KINDS: Record<GitKind, string> = { github: "GitHub", forgejo: "Forgejo", gitea: "Gitea", other: "Other" };
 const POOLS: Record<Pool, string> = { general: "General", private: "Private" };
@@ -104,13 +104,7 @@ function GitDrawer({ userId, account, onSaved, onRemoved, onChanged, onClose }: 
   const [removing, setRemoving] = useState(false);
   const [offNetwork, setOffNetwork] = useState<"save" | "use">();
   const [run, busy, error] = useAction();
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    ref.current?.focus();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [onClose]);
+  const ref = useDrawer(onClose);
   const set = (k: keyof typeof form, v: string) => setForm((f) => {
     const next = { ...f, [k]: v };
     // GitHub is general only, and its host is github.com unless it's an Enterprise server.

@@ -1,5 +1,5 @@
 // Unlock, login, and the signed-in shell.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { get, post, whenAuthLost, type LoginResponse, type State } from "./api.ts";
 import { agentName, setAgentName } from "./name.ts";
 import { go, useRoute } from "./route.ts";
@@ -24,9 +24,21 @@ export function App() {
     }
   }, [pushLanding, state]);
 
-  const refresh = useCallback(() => {
-    get<State>("/api/state").then((s) => { setAgentName(s.name); setState(s); setUnreachable(""); }, (e: Error) => setUnreachable(e.message));
+  // The build this page came with, and whether someone's pages show. After an update the page loads again as soon as a
+  // login or unlock is done, when nothing typed is on it: this page's own code no longer matches lyricad's.
+  const mine = useRef<string>(undefined);
+  const inside = useRef(false);
+  const take = useCallback((s: State) => {
+    if (s.build) {
+      mine.current ??= s.build;
+      if (s.build !== mine.current && !inside.current) return location.reload();
+    }
+    inside.current = !s.locked && !s.setup && s.users.length > 0;
+    setAgentName(s.name); setState(s); setUnreachable("");
   }, []);
+  const refresh = useCallback(() => {
+    get<State>("/api/state").then(take, (e: Error) => setUnreachable(e.message));
+  }, [take]);
   useEffect(() => { refresh(); whenAuthLost(refresh); }, [refresh]);
   // Setting up: the page stays until its Done step, though lyricad is unlocked and signed in from Create on.
   const [setup, setSetup] = useState<{ userId?: string }>();
@@ -38,7 +50,7 @@ export function App() {
     return <Setup userId={setup.userId} onCreated={(r) => { setSetup({ userId: r.user.id }); refresh(); }}
       onDone={() => { const userId = setup.userId; setSetup(undefined); if (userId) go({ page: "home", userId }); }} />;
   }
-  if (state.locked) return <Unlock onDone={setState} />;
+  if (state.locked) return <Unlock onDone={take} />;
   const user = state.users.find((x) => "userId" in route && x.id === route.userId) ?? state.users[0];
   if (!user || route.page === "login") {
     return (

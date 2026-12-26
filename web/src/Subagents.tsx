@@ -1,10 +1,10 @@
 // A thread's subagents in one drawer (docs/ux.md §6, "A thread's subagents"), so a run whose card scrolled away is still a press away.
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import type { Pool, SubagentRun, Subagents } from "./api.ts";
 import { href } from "./route.ts";
 import { shortModel } from "./ModelLabel.tsx";
 import { tokenCount } from "./Project.tsx";
-import { DrawerClose, ErrorText, fullTime, wakeTime } from "./ui.tsx";
+import { DrawerClose, ErrorText, fullTime, useDrawer, wakeTime } from "./ui.tsx";
 
 /** A run's state as a dot and a word (docs/ux.md §5), in the colours the thread rows use. */
 const STATES: Record<SubagentRun["status"], [state: string, word: string]> = {
@@ -24,16 +24,7 @@ export function SubagentsDrawer({ id, userId, pool, data, error, tasks, onClose 
   tasks: Map<string, string>;
   onClose: () => void;
 }) {
-  const ref = useRef<HTMLElement>(null);
-  const closeRef = useRef(onClose);
-  closeRef.current = onClose;
-  // Focus moves in once, when it opens, as the settings drawer's does.
-  useEffect(() => {
-    ref.current?.focus();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, []);
+  const ref = useDrawer(onClose);
   const runs = data?.runs ?? [];
   // Those still working or asking first, then the rest; newest first within each, as the daemon lists them.
   const ordered = [...runs.filter(liveRun), ...runs.filter((r) => !liveRun(r))];

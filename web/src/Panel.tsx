@@ -23,7 +23,8 @@ import { SKIPPED, SleepTimeSection } from "./Sleep.tsx";
 import { TailnetSection } from "./Tailnet.tsx";
 import { UpdatesSection } from "./Updates.tsx";
 import { BYPASS_HINT, modeOrder, MODES } from "./Modes.tsx";
-import { CommandRuleRows, commandRuleError } from "./CommandRules.tsx";
+import { applyRules, CommandRuleRows, commandRuleError } from "./CommandRules.tsx";
+import { editList, type ListEdit } from "./lists.ts";
 import { href } from "./route.ts";
 import { PageHead, type ShellContext } from "./Shell.tsx";
 import { WebAccessSection } from "./WebAccess.tsx";
@@ -262,14 +263,15 @@ function PermissionsSection({ ctx }: { ctx: ShellContext }) {
   const saved = useLoad(() => get<CommandRule[]>(u(userId, "command-rules")), [userId]);
   const [run, , error] = useAction();
   const [save, busy, saveError] = useAction();
-  const [rules, setRules] = useState<CommandRule[]>();
+  const [rules, setRules] = useState<ListEdit<CommandRule>>();
   const [done, setDone] = useState(false);
-  const shown = rules ?? saved.data;
+  const shown = rules?.to ?? saved.data;
   const putMode = (c: Partial<ModeDefault>) => run(async () => mode.set(await put<ModeDefault>(u(userId, "mode"), c)));
   const submit = () => save(async () => {
     setDone(false);
-    const next = await put<CommandRule[]>(u(userId, "command-rules"), (shown ?? []).filter(r => r.prefix.trim()));
-    saved.set(next); setRules(undefined); setDone(true);
+    // Made to the rules as they are now: one added elsewhere (Always allow on another device) stays.
+    if (rules) saved.set(await put<CommandRule[]>(u(userId, "command-rules"), applyRules(await get<CommandRule[]>(u(userId, "command-rules")), rules)));
+    setRules(undefined); setDone(true);
   });
   return (
     <Section title="Permissions">
@@ -288,7 +290,7 @@ function PermissionsSection({ ctx }: { ctx: ShellContext }) {
       <form className="perm-rules" aria-label="Command rules" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
         <div className="eyebrow" title="Apply to every own thread, in a project or not. A project's own rules add to these, and Forbid wins.">Command rules</div>
         <ErrorText error={saved.error} />
-        {shown && <CommandRuleRows rules={shown} onChange={(r) => { setRules(r); setDone(false); }} />}
+        {shown && <CommandRuleRows rules={shown} onChange={(r) => { setRules(editList(rules, saved.data ?? [], r)); setDone(false); }} />}
         <ErrorText error={saveError} />
         {shown && <SaveBar busy={busy} saved={done} disabled={!!commandRuleError(shown)} />}
       </form>

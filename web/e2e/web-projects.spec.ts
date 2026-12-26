@@ -463,6 +463,35 @@ test("a project: New project, suggested threads start into cards, the Threads po
 });
 
 
+test("saving project settings from a page left open keeps what was changed elsewhere meanwhile", async ({ page, baseURL }) => {
+  const userId = await enter(page, baseURL!);
+  type Settings = { projectSettings?: { commandRules?: { prefix: string; decision: string }[]; checks?: string[]; threadsStarts?: number; threadsFallback?: boolean } };
+  const call = (method: string, path: string, body?: unknown) => page.evaluate(async ([m, p, b]: readonly [string, string, string | undefined]) =>
+    await (await fetch(p, { method: m, headers: { "content-type": "application/json" }, body: b })).json() as unknown, [method, `/api/u/${userId}/threads${path}`, body === undefined ? undefined : JSON.stringify(body)] as const);
+  const { id } = await call("POST", "", { pool: "general", project: true }) as { id: string };
+  const thread = `/general/${encodeURIComponent(id)}`;
+  await call("PATCH", thread, { commandRules: [{ prefix: "npm test", decision: "allow" }], checks: ["npm test"] });
+  const section = (name: string) => page.goto(`/#/u/${userId}/p/general/${encodeURIComponent(id)}/${name}`);
+  const save = async () => { await page.getByRole("button", { name: "Save" }).click(); await expect(page.getByText("Saved.")).toBeVisible(); };
+
+  await section("code");
+  await page.getByRole("button", { name: "Add rule" }).click();
+  await page.getByLabel("Command prefix").last().fill("docker");
+  await call("PATCH", thread, { commandRules: [{ prefix: "npm test", decision: "allow" }, { prefix: "rm", decision: "forbid" }], checks: ["npm test", "npm run lint"] });
+  await save();
+  const now = await call("GET", thread) as Settings;
+  expect(now.projectSettings?.commandRules).toEqual([{ prefix: "npm test", decision: "allow" }, { prefix: "rm", decision: "forbid" }, { prefix: "docker", decision: "ask" }]);
+  expect(now.projectSettings?.checks).toEqual(["npm test", "npm run lint"]);
+
+  await section("threads");
+  await page.getByLabel("Thread starts").fill("7");
+  await call("PATCH", thread, { threadsFallback: false });
+  await save();
+  expect((await call("GET", thread) as Settings).projectSettings).toMatchObject({ threadsStarts: 7, threadsFallback: false });
+  // An untouched field follows what is stored.
+  await expect(page.getByLabel("Fallback")).toHaveValue("off");
+});
+
 test("a suggested thread carries the person's request on its card, apart from the brief", async ({ page, baseURL }) => {
   await enter(page, baseURL!);
   if (phone(page)) await page.getByRole("button", { name: "Show threads" }).click();

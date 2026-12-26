@@ -4,14 +4,14 @@
 // list the thread drawer and Project settings share. Copied from Git accounts
 // and Repositories. A server is a URL or a command (a local server, started
 // in the thread's sandbox); the drawer takes one of the two.
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { del, get, HttpError, patch, post, u, type McpServerChange, type McpServerInfo, type McpServerInput, type ModeDefault, type Pool } from "./api.ts";
 import { Icon } from "./icons.tsx";
 import { duration } from "./Machines.tsx";
 import { agentName } from "./name.ts";
 import { href } from "./route.ts";
 import type { ShellContext } from "./Shell.tsx";
-import { ConfirmDialog, DrawerClose, DrawerForm, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useLoad } from "./ui.tsx";
+import { ConfirmDialog, DrawerClose, DrawerForm, DrawerMenu, ErrorText, Switch, useAction, useDismiss, useDrawer, useLoad } from "./ui.tsx";
 
 const POOLS: Record<Pool, string> = { general: "General", private: "Private" };
 const PRIVATE_POOL = "A private server must be on your own network: LAN, this machine or the tailnet.";
@@ -115,13 +115,7 @@ function McpDrawer({ userId, server, bypassAllowed, onSaved, onChanged, onClose 
   const [removing, setRemoving] = useState(false);
   const [offNetwork, setOffNetwork] = useState<"save" | "use">();
   const [run, busy, error] = useAction();
-  const ref = useRef<HTMLElement>(null);
-  useEffect(() => {
-    ref.current?.focus();
-    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [onClose]);
+  const ref = useDrawer(onClose);
   const set = (k: keyof typeof form, v: string) => setForm((f) => ({ ...f, [k]: v }));
   const change: McpServerChange = server ? {
     ...(form.name.trim() !== server.name ? { name: form.name.trim() } : {}),
