@@ -163,7 +163,7 @@ pub struct Session {
     pub viewer: Option<viewer::Viewer>,
     pub images: images::ImagesView,
     pub translate: translate::TranslateView,
-    pub can_run: bool,
+    pub commands: crate::sandbox::Commands,
     pub rename: Option<(String, String)>,
     /// A chat's system prompt being edited: its ID and the text.
     pub system_prompt: Option<(String, String)>,
@@ -222,7 +222,7 @@ impl Session {
             viewer: None,
             images: images::ImagesView::default(),
             translate: translate::TranslateView::default(),
-            can_run: crate::sandbox::can_run_commands(),
+            commands: crate::sandbox::commands(),
             rename: None,
             delete_chat: None,
             copy_text: None,

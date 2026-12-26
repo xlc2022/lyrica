@@ -5,6 +5,7 @@ use egui::{Align, Layout, RichText, ScrollArea, Ui};
 
 use super::{App, HostView, Msg, Session, Waker, is_chat, widgets as w};
 use crate::host::{self, Host, Pin};
+use crate::sandbox::Commands;
 use crate::shared;
 use crate::state::{ModelRef, RunApproval, TASKS, task_name};
 use crate::theme;
@@ -617,8 +618,14 @@ pub fn drawer(app: &mut App, ui: &mut Ui) -> bool {
                         let _ = s.store.update(|st| st.settings.run_approval = a);
                     }
                 });
-                if !s.can_run {
-                    ui.label(w::muted(ui, "Commands off: this system refuses the sandbox's namespaces."));
+                match s.commands {
+                    Commands::Work => {}
+                    Commands::NoNamespaces => {
+                        ui.label(w::muted(ui, "Commands off: this system refuses the sandbox's namespaces."));
+                    }
+                    Commands::NoLandlock => {
+                        ui.label(w::muted(ui, "Commands off: the sandbox needs Linux 6.7 or later with Landlock enabled."));
+                    }
                 }
                 ui.add_space(14.0);
                 w::eyebrow(ui, "Folder");

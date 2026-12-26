@@ -93,14 +93,22 @@ pub fn confine_app(folder: &Path) -> Result<()> {
 
 // ---- Commands -------------------------------------------------------------
 
+/// A file a command is given or leaves.
+#[derive(Debug, Default)]
+pub struct RunFile {
+    pub data: Vec<u8>,
+    /// Its owner may execute it.
+    pub exec: bool,
+}
+
 /// What a run gives back.
 #[derive(Debug, Default)]
 pub struct RunResult {
     pub output: String,
     pub code: Option<i32>,
     pub timed_out: bool,
-    /// Files made or changed, by path, with their new contents.
-    pub changed: BTreeMap<String, Vec<u8>>,
+    /// Files made or changed, by path, as they are now.
+    pub changed: BTreeMap<String, RunFile>,
     pub deleted: Vec<String>,
 }
 
@@ -116,16 +124,32 @@ impl Default for RunLimits {
     }
 }
 
-/// Whether this machine lets an unprivileged process make the namespaces.
-fn probe() -> bool {
+/// Whether this machine can make a command's sandbox.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[repr(u8)]
+pub enum Commands {
+    NoNamespaces = 0,
+    Work = 1,
+    NoLandlock = 2,
+}
+
+/// The probe's exit code for a kernel without the Landlock rules a command needs.
+const NO_LANDLOCK: i32 = 3;
+
+/// Whether this machine lets an unprivileged process make the namespaces and has the Landlock rules.
+fn probe() -> Commands {
     Command::new("/proc/self/exe")
         .arg("--sandbox-probe")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
+        .map(|s| match s.code() {
+            Some(0) => Commands::Work,
+            Some(NO_LANDLOCK) => Commands::NoLandlock,
+            _ => Commands::NoNamespaces,
+        })
+        .unwrap_or(Commands::NoNamespaces)
 }
 
 /// The helper that starts each command's sandbox. Landlock forbids a
@@ -138,7 +162,7 @@ struct Runner {
     answers: Mutex<std::process::ChildStdout>,
     /// Its requests, and the command it runs now, which a `Stop` may end.
     requests: Mutex<(std::process::ChildStdin, Option<Stop>)>,
-    can_run: bool,
+    commands: Commands,
     #[cfg_attr(not(debug_assertions), allow(dead_code))]
     pid: u32,
 }
@@ -187,13 +211,14 @@ pub fn start_runner() -> Result<()> {
     let (input, mut output) = (child.stdin.take().expect("piped"), child.stdout.take().expect("piped"));
     let mut ok = [0u8; 1];
     output.read_exact(&mut ok)?;
-    let _ = RUNNER.set(Runner { answers: Mutex::new(output), requests: Mutex::new((input, None)), can_run: ok[0] == 1, pid: child.id() });
+    let commands = [Commands::Work, Commands::NoLandlock].into_iter().find(|c| *c as u8 == ok[0]).unwrap_or(Commands::NoNamespaces);
+    let _ = RUNNER.set(Runner { answers: Mutex::new(output), requests: Mutex::new((input, None)), commands, pid: child.id() });
     Ok(())
 }
 
-/// Whether commands can run: the helper is up and the namespaces work.
-pub fn can_run_commands() -> bool {
-    RUNNER.get().map(|r| r.can_run).unwrap_or_else(probe)
+/// Whether commands can run, or what this machine lacks for it.
+pub fn commands() -> Commands {
+    RUNNER.get().map(|r| r.commands).unwrap_or_else(probe)
 }
 
 /// The helper's loop: one request in, stage 1's whole answer out. An empty
@@ -201,7 +226,7 @@ pub fn can_run_commands() -> bool {
 fn server() -> Result<i32> {
     use std::os::fd::AsFd;
     let mut stdout = std::io::stdout().lock();
-    stdout.write_all(&[u8::from(probe())])?;
+    stdout.write_all(&[probe() as u8])?;
     stdout.flush()?;
     // Unbuffered: what a poll of it says is all there is.
     let mut stdin = std::fs::File::from(std::io::stdin().as_fd().try_clone_to_owned()?);
@@ -276,16 +301,17 @@ fn stage1_child(req: Vec<u8>, mut requests: Option<&mut std::fs::File>) -> Resul
 /// Runs `command` with `sh -c` on a copy of `files` in a private tmpfs, in
 /// new user, mount, PID and network namespaces, under Landlock, until it
 /// ends or `stop` ends it.
-pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits, stop: &Stop) -> Result<RunResult> {
+pub fn run(files: &BTreeMap<String, RunFile>, command: &str, limits: &RunLimits, stop: &Stop) -> Result<RunResult> {
     let mut req = Vec::new();
     put(&mut req, b'C', command.as_bytes());
     put(&mut req, b'T', &limits.timeout.as_secs().to_le_bytes());
     put(&mut req, b'O', &(limits.output_cap as u64).to_le_bytes());
     put(&mut req, b'M', &limits.tmpfs_bytes.to_le_bytes());
-    for (path, data) in files {
+    for (path, f) in files {
         check_rel(path)?;
         put(&mut req, b'P', path.as_bytes());
-        put(&mut req, b'D', data);
+        put(&mut req, b'X', &[u8::from(f.exec)]);
+        put(&mut req, b'D', &f.data);
     }
     put(&mut req, b'E', b"");
     let (out, code) = match RUNNER.get() {
@@ -308,16 +334,17 @@ pub fn run(files: &BTreeMap<String, Vec<u8>>, command: &str, limits: &RunLimits,
     }
     let mut res = RunResult::default();
     let mut frames = Frames(&out[..]);
-    let mut pending: Option<String> = None;
+    let (mut pending, mut exec): (Option<String>, bool) = (None, false);
     while let Some((tag, body)) = frames.next() {
         match tag {
             b'o' => res.output = String::from_utf8_lossy(body).into_owned(),
             b'x' => res.code = Some(i32::from_le_bytes(body.try_into().unwrap_or([0; 4]))),
             b't' => res.timed_out = true,
             b'p' => pending = Some(String::from_utf8_lossy(body).into_owned()),
+            b'm' => exec = body == [1],
             b'd' => {
                 if let Some(p) = pending.take() {
-                    res.changed.insert(p, body.to_vec());
+                    res.changed.insert(p, RunFile { data: body.to_vec(), exec });
                 }
             }
             b'r' => res.deleted.push(String::from_utf8_lossy(body).into_owned()),
@@ -497,14 +524,25 @@ fn stage1(probe: bool) -> Result<i32> {
     std::fs::write("/proc/self/uid_map", format!("0 {uid} 1"))?;
     std::fs::write("/proc/self/gid_map", format!("0 {gid} 1"))?;
     if probe {
-        return Ok(0);
+        return Ok(if command_rules().is_ok() { 0 } else { NO_LANDLOCK });
     }
     let status = Command::new("/proc/self/exe").arg("--sandbox-stage2").status()?;
     Ok(status.code().unwrap_or(71))
 }
 
+/// The Landlock rules a command runs under, before its paths are added:
+/// every file access and no TCP at all.
+fn command_rules() -> Result<landlock::RulesetCreated> {
+    Ok(Ruleset::default()
+        .set_compatibility(CompatLevel::HardRequirement)
+        .handle_access(AccessFs::from_all(ABI_NEEDED))?
+        .handle_access(AccessNet::from_all(ABI_NEEDED))?
+        .create()?)
+}
+
 fn stage2() -> Result<i32> {
     use rustix::mount::{MountPropagationFlags, mount_change};
+    use std::os::unix::fs::PermissionsExt;
     // Stopping a command kills stage 1; this process, and with it the PID
     // namespace and everything in it, goes too.
     rustix::process::set_parent_process_death_signal(Some(rustix::process::Signal::KILL))?;
@@ -516,8 +554,8 @@ fn stage2() -> Result<i32> {
     std::io::stdin().read_to_end(&mut input)?;
     let mut frames = Frames(&input[..]);
     let (mut command, mut timeout, mut cap, mut tmpfs) = (String::new(), 120u64, 65536usize, 2u64 << 30);
-    let mut files: Vec<(String, &[u8])> = Vec::new();
-    let mut pending = None;
+    let mut files: Vec<(String, Given)> = Vec::new();
+    let (mut pending, mut exec) = (None, false);
     while let Some((tag, body)) = frames.next() {
         match tag {
             b'C' => command = String::from_utf8_lossy(body).into_owned(),
@@ -525,7 +563,8 @@ fn stage2() -> Result<i32> {
             b'O' => cap = u64::from_le_bytes(body.try_into()?) as usize,
             b'M' => tmpfs = u64::from_le_bytes(body.try_into()?),
             b'P' => pending = Some(String::from_utf8_lossy(body).into_owned()),
-            b'D' => files.push((pending.take().unwrap_or_default(), body)),
+            b'X' => exec = body == [1],
+            b'D' => files.push((pending.take().unwrap_or_default(), (body, exec))),
             _ => {}
         }
     }
@@ -536,27 +575,24 @@ fn stage2() -> Result<i32> {
     let home = Path::new("/tmp/home");
     std::fs::create_dir_all(home)?;
     let mut before = BTreeMap::new();
-    for (path, data) in &files {
+    for (path, (data, exec)) in &files {
         check_rel(path)?;
         let p = work.join(path);
         if let Some(parent) = p.parent() {
             std::fs::create_dir_all(parent)?;
         }
         std::fs::write(&p, data)?;
-        before.insert(path.clone(), *data);
+        if *exec {
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755))?;
+        }
+        before.insert(path.clone(), (*data, *exec));
     }
     // Landlock: /tmp read and write; the rest of the new root read and run;
     // no TCP at all (the network namespace is empty anyway).
-    let all = AccessFs::from_all(ABI_NEEDED);
-    let ruleset = Ruleset::default()
-        .set_compatibility(CompatLevel::HardRequirement)
-        .handle_access(all)?
-        .handle_access(AccessNet::from_all(ABI_NEEDED))?
-        .create()?;
     // The root holds only what new_root put there, so all of it may be read.
-    let ruleset = add_paths(ruleset, &[PathBuf::from("/")], AccessFs::from_read(ABI_NEEDED))?;
+    let ruleset = add_paths(command_rules()?, &[PathBuf::from("/")], AccessFs::from_read(ABI_NEEDED))?;
     let ruleset = add_paths(ruleset, &[PathBuf::from("/dev/null")], AccessFs::from_read(ABI_NEEDED) | AccessFs::WriteFile)?;
-    add_paths(ruleset, &[PathBuf::from("/tmp")], all)?.restrict_self()?;
+    add_paths(ruleset, &[PathBuf::from("/tmp")], AccessFs::from_all(ABI_NEEDED))?.restrict_self()?;
 
     let mut child = Command::new("/bin/sh")
         .arg("-c")
@@ -621,9 +657,10 @@ fn stage2() -> Result<i32> {
         std::io::stdout().write_all(&err)?;
         return Ok(1);
     }
-    for (path, data) in &after.changed {
+    for (path, f) in &after.changed {
         put(&mut out, b'p', path.as_bytes());
-        put(&mut out, b'd', data);
+        put(&mut out, b'm', &[u8::from(f.exec)]);
+        put(&mut out, b'd', &f.data);
     }
     for path in before.keys() {
         if !after.changed.contains_key(path) && !after.kept.contains(path) {
@@ -749,24 +786,28 @@ const MAX_COLLECT_BYTES: u64 = 256 << 20;
 /// Most changed and new files collected back from a command.
 const MAX_COLLECT_FILES: usize = 10_000;
 
+/// A file as the command was given it: its contents and whether it is executable.
+type Given<'a> = (&'a [u8], bool);
+
 /// What a command left in its work folder, against the files it was given:
 /// a file it didn't change doesn't count towards the caps.
 struct Collected<'a> {
-    before: &'a BTreeMap<String, &'a [u8]>,
+    before: &'a BTreeMap<String, Given<'a>>,
     /// Files still as they were.
     kept: BTreeSet<String>,
-    changed: BTreeMap<String, Vec<u8>>,
+    changed: BTreeMap<String, RunFile>,
     total: u64,
     max_files: usize,
     max_bytes: u64,
 }
 
 impl<'a> Collected<'a> {
-    fn new(before: &'a BTreeMap<String, &'a [u8]>, max_files: usize, max_bytes: u64) -> Self {
+    fn new(before: &'a BTreeMap<String, Given<'a>>, max_files: usize, max_bytes: u64) -> Self {
         Self { before, kept: BTreeSet::new(), changed: BTreeMap::new(), total: 0, max_files, max_bytes }
     }
 
     fn walk(&mut self, root: &Path, dir: &Path) -> Result<()> {
+        use std::os::unix::fs::PermissionsExt;
         for e in std::fs::read_dir(dir)? {
             let e = e?;
             let ft = e.file_type()?;
@@ -774,14 +815,15 @@ impl<'a> Collected<'a> {
             if ft.is_dir() {
                 self.walk(root, &p)?;
             } else if ft.is_file() {
-                let len = e.metadata()?.len();
+                let meta = e.metadata()?;
+                let (len, exec) = (meta.len(), meta.permissions().mode() & 0o100 != 0);
                 let rel = p.strip_prefix(root)?.to_string_lossy().into_owned();
                 // Only a file of the length it had can be unchanged, so a new, huge one is refused unread.
-                let was = self.before.get(&rel).filter(|b| b.len() as u64 == len);
+                let was = self.before.get(&rel).filter(|b| b.0.len() as u64 == len);
                 let mut data = None;
-                if let Some(b) = was {
+                if let Some((b, was_exec)) = was {
                     let now = std::fs::read(&p)?;
-                    if now == **b {
+                    if now == *b && exec == *was_exec {
                         self.kept.insert(rel);
                         continue;
                     }
@@ -798,7 +840,7 @@ impl<'a> Collected<'a> {
                     Some(d) => d,
                     None => std::fs::read(&p)?,
                 };
-                self.changed.insert(rel, data);
+                self.changed.insert(rel, RunFile { data, exec });
             }
         }
         Ok(())
@@ -813,7 +855,7 @@ pub fn selftest(outside: &str) -> Result<()> {
     // As the app does: the helper first, then Landlock on this process with
     // the outside file's folder as the app's folder.
     start_runner()?;
-    anyhow::ensure!(can_run_commands(), "namespaces refused");
+    anyhow::ensure!(commands() == Commands::Work, "commands refused");
     // A process that isn't dumpable has its /proc files (mem among them) owned by root.
     {
         use std::os::unix::fs::MetadataExt;
@@ -825,14 +867,20 @@ pub fn selftest(outside: &str) -> Result<()> {
     let r = run(&BTreeMap::new(), "mkdir -p ~/.cache && echo x > ~/.cache/junk && echo y > made", &RunLimits::default(), &go)?;
     anyhow::ensure!(r.changed.keys().eq(["made"]), "a cache in the home folder came back: {:?} {:?}", r.changed.keys(), r.output);
     let mut files = BTreeMap::new();
-    files.insert("src/a.txt".to_string(), b"one\n".to_vec());
-    files.insert("gone.txt".to_string(), b"x".to_vec());
+    let file = |data: &[u8]| RunFile { data: data.to_vec(), exec: false };
+    files.insert("src/a.txt".to_string(), file(b"one\n"));
+    files.insert("gone.txt".to_string(), file(b"x"));
     let r = run(&files, "cat src/a.txt; echo two >> src/a.txt; echo new > b.txt; rm gone.txt", &RunLimits::default(), &go)?;
     anyhow::ensure!(r.output == "one\n", "output {:?}", r.output);
     anyhow::ensure!(r.code == Some(0), "code {:?}", r.code);
-    anyhow::ensure!(r.changed.get("src/a.txt").map(|v| &v[..]) == Some(&b"one\ntwo\n"[..]), "changed {:?}", r.changed.keys());
-    anyhow::ensure!(r.changed.get("b.txt").map(|v| &v[..]) == Some(&b"new\n"[..]), "new file");
+    anyhow::ensure!(r.changed.get("src/a.txt").map(|f| &f.data[..]) == Some(&b"one\ntwo\n"[..]), "changed {:?}", r.changed.keys());
+    anyhow::ensure!(r.changed.get("b.txt").map(|f| &f.data[..]) == Some(&b"new\n"[..]), "new file");
     anyhow::ensure!(r.deleted == vec!["gone.txt".to_string()], "deleted {:?}", r.deleted);
+    // What one command makes executable, new or not, the next one can start.
+    let given = [("old.sh".to_string(), file(b"echo old\n"))].into();
+    let r = run(&given, "echo 'echo new' > new.sh; chmod +x new.sh old.sh", &RunLimits::default(), &go)?;
+    let r = run(&r.changed, "./new.sh && ./old.sh", &RunLimits::default(), &go)?;
+    anyhow::ensure!(r.output == "new\nold\n" && r.changed.is_empty(), "started: {:?} {:?}", r.output, r.changed.keys());
     let r = run(&BTreeMap::new(), &format!("cat '{outside}' && echo READ"), &RunLimits::default(), &go)?;
     anyhow::ensure!(!r.output.contains("READ"), "read outside: {:?}", r.output);
     let r = run(
@@ -1012,7 +1060,7 @@ mod tests {
 
         // Files the command was given and left alone don't count: only b.bin changed.
         let (a, b) = (vec![1u8; 64], vec![9u8; 64]);
-        let before: BTreeMap<String, &[u8]> = [("a.bin".to_string(), &a[..]), ("b.bin".to_string(), &b[..])].into();
+        let before: BTreeMap<String, Given> = [("a.bin".to_string(), (&a[..], false)), ("b.bin".to_string(), (&b[..], false))].into();
         assert_eq!(collect(&before, 1, 64).unwrap(), (1, 1));
     }
 }
