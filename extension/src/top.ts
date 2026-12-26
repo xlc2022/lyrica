@@ -20,10 +20,16 @@ export const REPOSITORIES = "repositories";
 /** Pi's own sections, which follow its options rather than ours (cwd too, but the top holds it: see createTopExtension). */
 const PI_SECTIONS = new Set(["preamble", "cwd", "model", "project_context", "addendum", "rules", "docs"]);
 
+/** Said when the top was built again while notes of what changed in the last one are still in the conversation: they are older than it. */
+export const TOP_REBUILT = "<prompt-update>\nYour system prompt and tools were just renewed and are current. Earlier prompt updates, and earlier notes that a tool is off or on, no longer apply.\n</prompt-update>";
+
 /** What each section or topic held when the agent was last told it, by a short hash: kept on the turn's messages, so a reopened session knows. */
 export type Told = Record<string, string | null>;
 
 const hash = (text: string) => createHash("sha256").update(text).digest("base64url").slice(0, 16);
+
+/** What the agent was told of its top. `stale`: older notes are in the conversation, and it hasn't been told so yet. */
+interface TopDetails { told?: Told; off?: string[]; stale?: true }
 
 /** Told as these sections hold. */
 export const toldOf = (sections: Record<string, string>): Told => Object.fromEntries(Object.entries(sections).map(([n, t]) => [n, hash(t)]));
@@ -33,7 +39,7 @@ export const toldOf = (sections: Record<string, string>): Told => Object.fromEnt
  * none), or undefined when the top is to be rebuilt: a new thread, or the
  * first turn since a compaction.
  */
-export function sinceTop(ctx: ExtensionContext, customType: string): { details?: { told?: Told; off?: string[] } } | "none" | undefined {
+export function sinceTop(ctx: ExtensionContext, customType: string): { details?: TopDetails } | "none" | undefined {
   const sm = ctx.sessionManager;
   if (!sm) return undefined;
   const branch = sm.getBranch();
@@ -42,7 +48,7 @@ export function sinceTop(ctx: ExtensionContext, customType: string): { details?:
   if (turn < 0 || compaction > turn) return undefined;
   const at = branch.findLastIndex((e) => (e.type === "custom_message" || e.type === "custom") && e.customType === customType);
   if (at <= compaction) return "none";
-  const entry = branch[at] as { details?: { told?: Told; off?: string[] }; data?: { told?: Told; off?: string[] } };
+  const entry = branch[at] as { details?: TopDetails; data?: TopDetails };
   return { details: entry.details ?? entry.data };
 }
 
@@ -72,6 +78,13 @@ function heldTop(ctx: ExtensionContext): { preamble?: string; cwd?: string; tool
   }
   const cwd = system.sections.cwd;
   return { ...(system.sections.preamble ? { preamble: system.sections.preamble } : {}), ...(cwd ? { cwd: untag("cwd", cwd) } : {}), tools: getCurrentTools(messages), sections };
+}
+
+/** Whether the messages the agent still has hold a note of a change that no later TOP_REBUILT covers. */
+function hasOldNotes(ctx: ExtensionContext): boolean {
+  const sm = ctx.sessionManager;
+  const last = buildSessionContext(sm.getEntries(), sm.getLeafId()).messages.findLast((m) => m.role === "custom" && m.customType === TOP_MESSAGE);
+  return last?.role === "custom" && last.content !== TOP_REBUILT;
 }
 
 /** What changed since the agent was last told: each section that differs, in full, and a line for each that went. */
@@ -113,7 +126,8 @@ export const toolOff = (name: string) => `${name} is off in this conversation fo
  * call to it is refused, and the turn says it is off and later back on. With
  * nothing held (a new thread, or after a compaction), or when the persona core
  * changed or a tool is new or changed (which the model re-reads anyway), Pi
- * sends the sections and tools as they are now. Pi's cwd (where the agent's
+ * sends the sections and tools as they are now, and the agent is told that the
+ * notes of older changes still in the conversation no longer apply. Pi's cwd (where the agent's
  * commands start, which the workspace extension sets) is held the same way: a
  * new folder is told as a `<cwd>` update, so the top keeps the old one.
  * With `markTurns` (a subagent, which has no turn's message) it marks each turn itself.
@@ -125,8 +139,9 @@ export function createTopExtension(plainPrompt?: (provider: string | undefined) 
     pi.on("tool_call", (event) => off.has(event.toolName) ? { block: true, reason: toolOff(event.toolName) } : undefined);
     pi.on("before_agent_start", (event, ctx) => {
       off = new Set();
-      // A Claude plan's plain prompt sends no top, so there is nothing to hold or tell (docs/models.md).
-      if (plainPrompt?.(ctx.model?.provider)) return undefined;
+      // A Claude plan's plain prompt sends no top, so there is nothing to hold or tell now (docs/models.md): it is set as it
+      // stands, for a model the turn may fall back to, and recorded for the next turn to compare with.
+      const plain = !!plainPrompt?.(ctx.model?.provider);
       const last = sinceTop(ctx, TOP_MESSAGE);
       const top = last && heldTop(ctx);
       const options = event.systemPromptOptions;
@@ -138,9 +153,13 @@ export function createTopExtension(plainPrompt?: (provider: string | undefined) 
       // Every tool on now is one the model has, unchanged, and every tool it has is still here to declare again.
       const same = !!top && [...active].every((n) => held.has(n) && held.get(n) === registered.get(n))
         && [...held].every(([n, s]) => registered.get(n) === s);
-      if (!last || !top || !same || top.preamble !== options.customPrompt) {
+      if (plain || !last || !top || !same || top.preamble !== options.customPrompt) {
+        if (!ctx.sessionManager) return undefined;
         // Pi sends the sections as they are now: note that the agent has them, so they aren't sent again as updates.
-        if (ctx.sessionManager) pi.appendEntry(TOP_MESSAGE, { told: toldOf({ ...options.sections, cwd: options.cwd }), off: [] });
+        const details: TopDetails = { told: toldOf({ ...options.sections, cwd: options.cwd }), off: [] };
+        const stale = hasOldNotes(ctx);
+        if (stale && !plain) return { message: { customType: TOP_MESSAGE, content: TOP_REBUILT, display: false, details } };
+        pi.appendEntry(TOP_MESSAGE, { ...details, ...(stale ? { stale } : {}) });
         return undefined;
       }
       const was = toldOf({ ...top.sections, ...(top.cwd !== undefined ? { cwd: top.cwd } : {}) });
@@ -157,7 +176,8 @@ export function createTopExtension(plainPrompt?: (provider: string | undefined) 
       options.selectedTools = [...held.keys()];
       const offNow = [...off];
       const tools = toolUpdates(toldOff, offNow);
-      const text = [updates.text, tools].filter(Boolean).join("\n\n");
+      const stale = typeof last === "object" && last.details?.stale;
+      const text = [stale && TOP_REBUILT, updates.text, tools].filter(Boolean).join("\n\n");
       return text ? { message: { customType: TOP_MESSAGE, content: text, display: false, details: { told: updates.told, off: offNow } } } : undefined;
     });
     // Registered after the hold, so it runs after it, as Pi appends a turn's message after this event: the turn just starting isn't counted yet.

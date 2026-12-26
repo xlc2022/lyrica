@@ -218,7 +218,13 @@ describe("a night's sleep", () => {
     // A thread started from it has it, and the agent opens with it.
     const chat = v.own.createThread({ interface: "web" });
     v.own.startItem(item!.id, chat.id);
-    expect((await memorySections(v, "", { threadId: chat.id, user, recall: true })).opening).toContain("Ask which beds come first");
+    const opening = async () => (await memorySections(v, "", { threadId: chat.id, user, recall: true })).opening;
+    expect(await opening()).toContain("Ask which beds come first");
+    // An aborted reply raised nothing yet; once the agent has answered, it isn't told to open the conversation again.
+    v.own.appendEntry(chat.id, { piId: "aborted", role: "assistant", data: {}, text: "" });
+    expect(await opening()).toContain("Ask which beds come first");
+    v.own.appendEntry(chat.id, { piId: "opened", role: "assistant", data: {}, text: "Which beds come first?" });
+    expect(await opening()).toBeUndefined();
     // The dream is kept with what it read, so it goes when that does, and so does the question about the page left empty.
     expect(v.own.dreamReads("").map((d) => d.id)).toContain(t.note);
     const owner = s.memory.openOwnerView(s.ada.id);
@@ -703,6 +709,27 @@ describe("sleep that costs less", () => {
     expect(count(said(first!), "[p:garden] Garden")).toBe(1);
     // The dream and Wake still wake up as a conversation does.
     expect(system(seen.dream[0]!)).toContain("<about>");
+    v.close();
+  });
+
+  it("dreams, writes WAKE and tidies the other scopes on a night one scope is too much for Tidy, which starts again there", async () => {
+    const s = await setup({ turns: 3 });
+    const v = s.view();
+    const big = s.talk(v, "Something long.", "{user} said something");
+    const chat = v.own.createThread({ interface: "web", project: true, title: "Garden app" });
+    const inProject = v.own.createThread({ interface: "web", parent: chat.id, child: true });
+    v.own.appendEntry(inProject.id, { piId: "p1", role: "user", data: {}, text: "Use SQLite." });
+    const again = call("recall", { query: "a" });
+    s.script({ tidy: [again, again, again] });
+    const run = await s.sleep.run(s.ada.id, "general", "scheduled");
+    expect(run).toMatchObject({ status: "partial", phases: { tidy: { done: false, limit: "turns", scopes: { [chat.id]: run.until } }, dream: { done: true }, wake: { done: true } } });
+    expect(v.own.getWake()).toContain("word1");
+    expect(v.own.watermark()).toBeUndefined();
+
+    const seen = s.script({});
+    expect((await s.sleep.run(s.ada.id, "general", "scheduled")).status).toBe("complete");
+    expect(seen.tidy.map(said)).toHaveLength(1);
+    expect(said(seen.tidy[0]!)).toContain(`[t:${big.thread}]`);
     v.close();
   });
 

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fauxAssistantMessage, fauxProvider, fauxThinking, fauxToolCall } from "@earendil-works/pi-ai";
 import { createAgentSession, DefaultResourceLoader, SessionManager, SettingsManager, type ExtensionFactory } from "@earendil-works/pi-coding-agent";
-import { DEFAULT_THREADS_LIMITS, MEMORY_CAPS, PRONOUN_PRESETS, type Persona, type Profile } from "@lyrica/core";
+import { DEFAULT_THREADS_LIMITS, MEMORY_CAPS, PRONOUN_PRESETS, scopeOf, type Persona, type Profile } from "@lyrica/core";
 import { Type } from "typebox";
 import { afterEach, describe, expect, it } from "vitest";
 import { CODING_GUIDELINE, OUTPUT_TO_FILE, createLyricaExtension, createThreadsExtension, createTopExtension, createTurnToolsExtension, ASK_NUDGE, recordEntries, type LyricaOptions, type ThreadContext } from "../src/index.ts";
@@ -11,6 +11,7 @@ import { CARRY_ON } from "../src/turn-tools.ts";
 import { ContextMeter } from "../src/context.ts";
 import { setToolsOff } from "../src/gate.ts";
 import { withMemory } from "./helpers.ts";
+import { saveLine } from "../src/tools.ts";
 
 // Runs the extension inside a real Pi session against pi-ai's fake model, and
 // records what the model receives on each turn.
@@ -178,6 +179,56 @@ describe("in a Pi session", () => {
     expect(again!.turn).not.toContain("baking");
     expect(rebuilt!.system).toContain("Ada is baking again.");
     expect(rebuilt!.turn).not.toContain("These sections");
+  });
+
+  it("says that older notes no longer apply when the top is renewed while they are still in the conversation", async () => {
+    const m = await withMemory();
+    const thread = m.thread();
+    let n = 0;
+    // Recall goes off on the second turn; on the third it is back and the persona core changes, which renews the top.
+    const change: ExtensionFactory = (pi) => { pi.on("before_agent_start", (event, ctx) => {
+      n++;
+      setToolsOff(pi, ctx, "test", n === 2 ? ["recall"] : []);
+      if (n >= 3) event.systemPromptOptions.customPrompt += " She is cheerful.";
+    }); };
+    const { session: s, seen } = await session(thread.context, Array.from({ length: 5 }, () => () => fauxAssistantMessage("ok")), [change]);
+    try {
+      await s.prompt("hello");
+      await s.prompt("no searching");
+      thread.view.own.putWake("Ada is baking again.", "sleep");
+      await s.prompt("search again");
+      await s.prompt("and now?");
+      thread.view.own.putWake("Ada is cycling.", "sleep");
+      await s.prompt("anything else?");
+    } finally {
+      s.dispose();
+    }
+    const [, off, renewed, after, later] = seen;
+    expect(off!.turn).toContain("These tools are off for now");
+    expect(renewed!.system).toContain("baking");
+    expect(renewed!.turn).toContain("Earlier prompt updates, and earlier notes that a tool is off or on, no longer apply");
+    expect(renewed!.turn).not.toContain("baking");
+    expect(after!.turn).not.toContain("prompt-update");
+    expect(later!.turn).toContain("cycling");
+    expect(later!.turn).not.toContain("back on");
+  });
+
+  it("sends no page index again when a saved line only changes which page is newest", async () => {
+    const m = await withMemory();
+    const thread = m.thread();
+    const store = thread.view.own;
+    const source = store.appendEntry(store.createThread({ interface: "web" }).id, { piId: "s", role: "user", data: {}, text: "Notes." });
+    for (const title of ["Bike", "Garden"]) saveLine(thread.view, scopeOf(thread.view, thread.threadId), { page: title, summary: `About the ${title}`, text: `The ${title} is green` }, { author: "lyrica", source });
+    const { session: s, seen } = await session(thread.context);
+    try {
+      await s.prompt("hello");
+      saveLine(thread.view, scopeOf(thread.view, thread.threadId), { page: "p:bike", text: "The bike has a new chain" }, { author: "lyrica", source });
+      await s.prompt("what's new?");
+    } finally {
+      s.dispose();
+    }
+    expect(seen[0]!.system).toContain("About the Garden");
+    expect(seen[1]!.turn).not.toContain("prompt-update");
   });
 
   it("after a persona change rebuilds the top, doesn't send its sections again as updates", async () => {
