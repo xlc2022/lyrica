@@ -457,7 +457,8 @@ it from each run.
   in progress.
 - **`check()`** says immediately what would stop a run, for `/sleep`.
 - **`stop(userId)`** (Lock, shutdown) aborts the phase and marks the run
-  partial.
+  partial. `hasKey` is false from the start of a Lock or shutdown, so a
+  queued run is skipped as `no-key` and `catchUp` makes it up.
 
 ### `core/src/store/sleep-prompt.ts`
 

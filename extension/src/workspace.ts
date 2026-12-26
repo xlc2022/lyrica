@@ -6,7 +6,7 @@ import { isUtf8 } from "node:buffer";
 import { readFileSync } from "node:fs";
 import { posix } from "node:path";
 import {
-  BROWSE_READS, ROOT_TOOL, SECRET_TOOL, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, MACHINE_USE, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, generatedRemovals, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
+  BROWSE_READS, ROOT_TOOL, SECRET_TOOL, OUTSIDE_GUIDELINE, browseFormText, foldOutput, browseFormWarning, type Browser, type BrowseCall, alwaysAllowOffer, decideAll, sourcedFiles, SCRIPT_LIMIT, SCRIPTS_READ, type CommandRule, type ScriptText, type Verdict, withoutNoMachine, holdsSecret, librariesLine, JOB_LIMITS, jobLine, OUTPUT_LIMITS, outputPage, sleepWait, cutOutput, type JobInfo, malformedCommand, mcpNamespace, onFloor, sandboxNix, sandboxTools, PROXMOX_READS, PROXMOX_SUSPECT, SANDBOX_ALLOW, MACHINE_USE, stricterMode, suspectCommand, suspectKey, discardingGit, discardsKnown, generatedRemovals, removedFolders, SHARED, FAMILY_ROOT, WORKDIR, writtenFiles, type ExecutionTarget, type ProxmoxAction, type Network, type NewChange, type PermissionMode, type ThreadGitRepository, type ThreadMachine, type ThreadRepository, type ThreadWorkspace, type ToolOps,
   GO_AHEAD, type GoAhead,
 } from "@lyrica/core";
 import { Type } from "typebox";
@@ -131,6 +131,8 @@ export interface ApprovalRequest {
   /** An MCP call: the server's name and the tool's own name on it. The answer may allow that tool in this thread. */
   server?: string;
   serverTool?: string;
+  /** The prefix whose Allow rule would let this sandbox command run without asking (`alwaysAllowOffer`). */
+  alwaysAllow?: string;
 }
 
 export interface PlanRequest {
@@ -699,6 +701,8 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
           catch (err) { return { block: true, reason: (err as Error).message }; }
         }
       }
+      // The file a bundle writes, named on its card also when the agent left it to the default.
+      if (page && input.action === "bundle" && typeof input.path === "string" && !input.out) input.out = bundleOut(input.path);
       // A file another thread just changed is held before anyone is asked, so a held change is never one the person approved.
       // A command is held here only for its known write targets (redirections and tee).
       if (place === "sandbox" && tools.sameFile) {
@@ -789,6 +793,8 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
       if (machine) Object.assign(request, { machine: machine.name }, cwd ? { cwd } : {});
       if (suspect) request.warning = warning;
       if (firstUse) request.firstUse = true;
+      const offer = event.toolName === "bash" && !machine && !suspect ? alwaysAllowOffer(String(input.command), rules, scripts) : undefined;
+      if (offer) request.alwaysAllow = offer;
       // The person's later yes to this same call, held past an earlier turn, answers it once.
       const key = (cwd?: string) => grantKey(event.toolName, input, request.machine, cwd);
       // One held while its machine was away was asked without its folder.

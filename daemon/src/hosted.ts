@@ -3,7 +3,7 @@ import { BUILD } from "./build.ts";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { SessionManager, type AgentSession, type AgentSessionEvent } from "@earendil-works/pi-coding-agent";
 import {
-  ANSWER, zoneOf, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, alwaysAllowPrefix, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, planLimitReset, replyFailure, cantRun, NoModel, Offline, PlanWaiting, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
+  ANSWER, zoneOf, answerMark, callArgs, recentWorkAllowed, WELCOME_LIMITS, CloudModelForbidden, ContextUnknown, FROM_PARENT, fromParent, HEALTH_MS, isPlan, isPlanLimit, planLimitReset, replyFailure, cantRun, NoModel, Offline, PlanWaiting, ROUTINE, WAKEUP, WATCHING, WATCHING_MARK,
   createTask, type ChildStatus, type JobProgress, type Memory, type Models, type PersonaStore, type Pool, type PoolView, type Skill, type Users, type Workspace,
 } from "@lyrica/core";
 import {
@@ -212,6 +212,8 @@ export class ThreadHost {
       if (allowed && mode) {
         try {
           settings.setThread(where, pool, { mode });
+          // The agent's turn starts now, so the page reads the new mode without waiting for its end.
+          this.threads.get(`${userId}/${pool}/${where}`)?.publish({ type: "settings" });
           note = `The person approved your plan: this thread is in ${MODE_LABELS[mode]} mode now. Go ahead with the plan.`;
         } catch (err) { note = `The person approved your plan, but this thread can't leave Plan mode: ${(err as Error).message}.`; }
       }
@@ -270,7 +272,7 @@ export class ThreadHost {
   approveSubagent(r: SubagentApproval, signal: AbortSignal): Promise<Approval> {
     const holdable = !NOT_HELD.has(r.tool);
     const request: PermissionRequest = {
-      requestId: randomBytes(8).toString("hex"), toolCallId: r.toolCallId, tool: r.tool, args: r.input, ...onMachine(r), ...commandApproval(r),
+      requestId: randomBytes(8).toString("hex"), toolCallId: r.toolCallId, tool: r.tool, args: r.input, ...onMachine(r),
       askedAt: new Date().toISOString(), ...(holdable ? {} : { expiresAt: new Date(Date.now() + this.opts.permissionMs).toISOString() }),
       subagent: { runId: r.runId, threadId: r.threadId, parentThreadId: r.parentThreadId, role: r.role },
     };
@@ -1553,7 +1555,7 @@ export class HostedThread {
 
   /** Asks every open view of the thread. Stop denies; a timeout answers "timeout", so the tool's result says nobody answered. */
   private async approve(r: ApprovalRequest): Promise<Approval> {
-    const { allowed, reason } = await this.permissionQueue.ask(r.toolCallId, r.tool, r.input, { ...onMachine(r), ...commandApproval(r) }, !NOT_HELD.has(r.tool));
+    const { allowed, reason } = await this.permissionQueue.ask(r.toolCallId, r.tool, r.input, onMachine(r), !NOT_HELD.has(r.tool));
     return allowed || (reason === "timeout" || reason === "held" ? reason : false);
   }
 
@@ -2217,14 +2219,9 @@ function conversationLine(entry: unknown): string {
 /** A call on a machine: its name and folder, and whether it is the thread's first there; and for a suspect command, wherever it runs, the warning. A browse question carries its warning only. */
 function onMachine(r: ApprovalRequest): Partial<PermissionRequest> {
   if (r.server) return { server: r.server, ...(r.serverTool ? { serverTool: r.serverTool } : {}) };
+  const always = r.alwaysAllow ? { alwaysAllow: r.alwaysAllow } : {};
   const suspect = r.warning && r.tool !== "browse" ? { suspect: true as const, warning: r.warning } : r.warning ? { warning: r.warning } : {};
-  if (!r.machine) return suspect;
+  if (!r.machine) return { ...suspect, ...always };
   return { machine: r.machine, ...(r.cwd ? { cwd: r.cwd } : {}), ...(r.firstUse ? { firstUse: true as const } : {}), ...suspect };
 }
 
-/** Always allow for a plain sandbox command, in a project or not; a suspect command gets no such choice, since the rule couldn't lift its warning anyway. */
-function commandApproval({ tool, input, machine, warning }: ApprovalRequest): Partial<PermissionRequest> {
-  if (tool !== "bash" || machine || warning) return {};
-  const prefix = alwaysAllowPrefix(String(input.command));
-  return prefix ? { alwaysAllow: prefix } : {};
-}

@@ -1453,7 +1453,7 @@ describe("the page tool", () => {
       fauxToolCall("page", { action: "check", path: "site/index.html" }, { id: "1" }),
       fauxToolCall("page", { action: "bundle", path: "site/index.html" }, { id: "2" }),
     ], { files: site, approve: async (r) => { asked.push(r); return true; }, sameFile: (path) => { held.push(path); return undefined; } });
-    expect(asked.map((r) => [r.tool, r.input.action])).toEqual([["page", "bundle"]]);
+    expect(asked.map((r) => [r.tool, r.input])).toEqual([["page", { action: "bundle", path: "site/index.html", out: "site/index.single.html" }]]);
     expect(held).toEqual(["/workspace/site/index.single.html"]);
     const bundled = files.get("/workspace/site/index.single.html")!;
     expect(bundled).toContain("<style>body{color:red}</style>");

@@ -62,7 +62,7 @@ const owner = <T>(d: Lyricad, user: User, fn: (o: OwnerView) => T): T => {
   const o = services(d).memory.openOwnerView(user.id);
   try { return fn(o); } finally { o.close(); }
 };
-const fileName = (title: string | undefined, ext: string) => `${(title ?? "").replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "Untitled"}.${ext}`;
+const fileName = (title: string | undefined, ext: string) => `${[...(title ?? "").replace(/[\\/:*?"<>|\x00-\x1f]+/g, " ").replace(/\s+/g, " ").trim()].slice(0, 80).join("") || "Untitled"}.${ext}`;
 const isMessage = (e: BundledEntry) => e.role === "user" || e.role === "assistant";
 
 // --- Markdown ---

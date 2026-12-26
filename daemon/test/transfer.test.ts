@@ -256,6 +256,10 @@ describe("thread export and import", () => {
     expect(md.markdown).toContain("Where do the tomatoes go?");
     expect(md.markdown).toMatch(/The south bed\.\n/);
     expect(md.markdown).not.toMatch(/recall|secret reasoning|l:0a1b/);
+    // A long title is cut between characters, never inside an emoji, which no file name could carry.
+    const long = (await ada.post<ThreadSummary>(`${u}/threads`, { pool: "general", title: `${"a".repeat(79)}🌷🌷` })).body;
+    expect((await ada.post<ThreadMarkdown>(`${u}/threads/general/${enc(long.id)}/export/markdown`)).body.name).toBe(`${"a".repeat(79)}🌷.md`);
+    expect((await ada.bytes("GET", `${u}/threads/general/${enc(long.id)}/export/lyrica?files=0`)).status).toBe(200);
   });
 });
 

@@ -335,6 +335,17 @@ export function decideAll(command: string, lists: readonly (readonly CommandRule
   return results.find(r => r?.decision === "forbid") ?? results.find(r => r?.decision === "ask") ?? results.find(r => r?.decision === "allow");
 }
 
+/**
+ * The prefix a card may offer to always allow. Only when its Allow rule, saved where the answer saves it (the last
+ * list: the project's, or the user's own outside one), would let this very command run without asking.
+ */
+export function alwaysAllowOffer(command: string, lists: readonly (readonly CommandRule[])[], sourced?: ScriptText | readonly (ScriptText | undefined)[]): string | undefined {
+  const prefix = alwaysAllowPrefix(command);
+  if (!prefix) return undefined;
+  const saved: CommandRule[] = [...(lists.at(-1) ?? []).filter(r => r.prefix !== prefix), { prefix, decision: "allow" }];
+  return decideAll(command, [...lists.slice(0, -1), saved], sourced)?.decision === "allow" ? prefix : undefined;
+}
+
 export function alwaysAllowPrefix(command: string): string | undefined {
   const parts = simpleCommands(command);
   if (parts.length !== 1) return undefined;

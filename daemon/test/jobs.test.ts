@@ -147,6 +147,45 @@ describe("Lock with a subagent that ignores its stop", () => {
   });
 });
 
+describe("Lock while work goes on", () => {
+  it("stops a command started while the subagents stop, and starts no sleep", async () => {
+    const rt = await runtime();
+    const dm = await daemon(rt);
+    await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
+    await login(dm.base, "ada", "pw");
+    const { delegation, sleep, workspace } = dm.d.services!;
+    let slept: Promise<{ skipReason?: string }> | undefined;
+    delegation.stopAll = async () => {
+      workspace.jobs.start({ userId: rt.ada.id, pool: "general", threadId: "t" }, "sandbox", slowTarget().target, "sleep 60", "/workspace");
+      slept = sleep.run(rt.ada.id, "private", "scheduled");
+      await slept;
+    };
+    await dm.d.lockUser(rt.ada.id);
+    expect(workspace.jobs.running()).toEqual([]);
+    expect((await slept)!.skipReason).toBe("no-key");
+  });
+
+  it("still unmounts the home when a write fails, and the next login starts work again", async () => {
+    const rt = await runtime();
+    const dm = await daemon(rt);
+    await browser(dm.base).post("/api/unlock", { passphrase: "passphrase" });
+    await login(dm.base, "ada", "pw");
+    const { children, workspace } = dm.d.services!;
+    const inner = children as unknown as { idle: () => void; locking: Set<string> };
+    const idle = inner.idle;
+    inner.idle = () => { throw new Error("database or disk is full"); };
+    const unmounted: string[] = [];
+    const unmount = workspace.unmountHome.bind(workspace);
+    workspace.unmountHome = async (id) => { unmounted.push(id); await unmount(id); };
+    await dm.d.lockUser(rt.ada.id);
+    inner.idle = idle;
+    expect(dm.d.keyring.hasUserKey(rt.ada.id)).toBe(false);
+    expect(unmounted).toEqual([rt.ada.id]);
+    expect(inner.locking.size).toBe(0);
+    expect(dm.logs.join("\n")).toContain("stopping a user's work for Lock failed");
+  });
+});
+
 describe("Lock with a turn that ignores its stop", () => {
   it("drops the key after the limit, and lets the person sign in again", async () => {
     const rt = await runtime();

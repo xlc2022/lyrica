@@ -2462,7 +2462,8 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
   thread it runs in and is refused on any other request. A plan switching the mode, or a
   settings change, sends the thread a `{ type: "settings" }` event.
 - A sandbox `bash` permission request in a project can carry
-  `alwaysAllow: string`, computed by lyricad, never the browser. Answering
+  `alwaysAllow: string`, computed by lyricad, never the browser, when that
+  rule would let the command run. Answering
   with `alwaysAllow: true` saves that stored prefix as a project Allow rule
   and approves the call, also for a subagent. Other requests refuse it.
   `ThreadChange.commandRules` replaces rules only on a project chat;
@@ -3310,7 +3311,7 @@ settings(userId).userCommandRules(): CommandRule[] / setUserCommandRules(rules)
 // empty. addCommandRule with no project adds to the user's list. ThreadTools.commandRules() → [user's list, project's list when in one];
 // the hook takes decideAll(command, lists, sourced?): each list decides, then Forbid, Ask, Allow.
 // user step 6 adds project_settings.command_rules, JSON default []; Projects.set upserts other columns.
-// rules.ts exports commandRules (validation), decide(command, rules, sourced? — one text or one per script, in order), decideAll(command, lists, sourced?), sourcedFiles (→ { cds, path, text? }[]), sourcedFile (the first), setupOnly, SCRIPT_LIMIT, SCRIPTS_READ, alwaysAllowPrefix, DEFAULT_COMMAND_RULES; machines.ts exports simpleCommands.
+// rules.ts exports commandRules (validation), decide(command, rules, sourced? — one text or one per script, in order), decideAll(command, lists, sourced?), sourcedFiles (→ { cds, path, text? }[]), sourcedFile (the first), setupOnly, SCRIPT_LIMIT, SCRIPTS_READ, alwaysAllowPrefix, alwaysAllowOffer(command, lists, sourced?) (the prefix, if its rule saved in the last list would let the command run), DEFAULT_COMMAND_RULES; machines.ts exports simpleCommands.
 settings(userId).checks(pool, project): string[] / setChecks(pool, project, checks)
 // checkChecks: at most 8 commands, each one line of at most 300 characters, no control characters; blanks dropped.
 // user step 16 adds project_settings.checks, JSON default [].
