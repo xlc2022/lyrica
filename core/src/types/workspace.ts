@@ -43,6 +43,12 @@ export interface Network {
   mullvad?: boolean;
 }
 
+/** What a change to a network switch can take away. For `mullvad`, what goes is reaching the internet without it. */
+export type NetworkAccess = "internet" | "uploads" | "mullvad" | "services" | "hosts";
+
+/** A sandbox command running now, in the background (`j<n>`) or in a turn (`c<n>`). `name`: the agent's for it, if it gave one. */
+export interface RunningCommand { threadId: string; id: string; name?: string; command: string; startedAt: string }
+
 /** What a Git account's host runs: its API and command-line client follow (`gh` for GitHub, `tea` for Gitea and Forgejo, plain git for Other). */
 export type GitKind = "github" | "forgejo" | "gitea" | "other";
 

@@ -115,7 +115,7 @@ describe("saved credentials", () => {
       vi.mocked(spawnSync).mockReturnValue({ stdout } as unknown as ReturnType<typeof spawnSync>);
       return new SystemdCredentials(dir).unavailable();
     };
-    expect(says("systemd 255 (255.4-1)\n+PAM\n")).toBe("saving the passphrase needs systemd 256 or later; this machine has 255");
+    expect(says("systemd 255 (255.4-1)\n+PAM\n")).toBe("systemd 256 or later is needed; this machine has 255");
     expect(says("systemd 257 (257.3)\n")).toBeUndefined();
     vi.unstubAllEnvs();
     vi.restoreAllMocks();

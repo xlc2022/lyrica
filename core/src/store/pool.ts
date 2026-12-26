@@ -601,6 +601,11 @@ export class PoolReader {
     return row && toEntry(row);
   }
 
+  /** Whether the agent has said anything in the thread: an aborted, empty reply doesn't count. */
+  hasReply(threadId: string): boolean {
+    return !!this.db.prepare("SELECT 1 FROM entries WHERE thread = ? AND role = 'assistant' AND trim(text) != '' LIMIT 1").get(threadId);
+  }
+
   questions(thread: string): Question[] {
     return (this.db.prepare("SELECT n, asked, closed, answer FROM questions WHERE thread = ? ORDER BY n").all(thread) as { n: number; asked: string; closed: string | null; answer: string | null }[])
       .map(r => ({ n: r.n, asked: r.asked, ...(r.closed ? { closed: r.closed, answer: /^\d+$/.test(r.answer ?? "") ? Number(r.answer) : r.answer as "words" | "withdrawn" } : {}) }));

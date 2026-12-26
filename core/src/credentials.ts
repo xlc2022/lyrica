@@ -89,7 +89,7 @@ function checkName(name: string): string {
 /** Why this machine's systemd can't seal for a user other than root (`--user`), if it can't. */
 function userSealing(): string {
   const version = Number(/^systemd (\d+)/.exec(spawnSync("systemd-creds", ["--version"], { encoding: "utf8", timeout: 5000 }).stdout ?? "")?.[1]);
-  return version >= 256 ? "" : `saving the passphrase needs systemd 256 or later${version ? `; this machine has ${version}` : ""}`;
+  return version >= 256 ? "" : `systemd 256 or later is needed${version ? `; this machine has ${version}` : ""}`;
 }
 
 const onPath = (cmd: string) => (process.env.PATH ?? "").split(":").some((d) => d && existsSync(join(d, cmd)));

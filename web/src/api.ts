@@ -1,6 +1,6 @@
 // Talking to lyricad. The types all come from daemon/src/api.ts.
 import { agentName } from "./name.ts";
-import type { DraftChange, DraftInfo, NameSetting, Pool } from "@lyrica/daemon/api";
+import type { CommandsRunning, DraftChange, DraftInfo, NameSetting, Pool } from "@lyrica/daemon/api";
 
 export type * from "@lyrica/daemon/api";
 export { STARTS_MAX, THREAD_TASKS } from "@lyrica/daemon/api";
@@ -11,6 +11,8 @@ export class HttpError extends Error {
   updating?: boolean;
   /** A model host's refusal the page acts on: need_repo asks for the Repository, above_recommended offers Save anyway. */
   code?: string;
+  /** 409 for a network change while commands it takes access from run: sent again, it says what becomes of them. */
+  running?: CommandsRunning;
   constructor(readonly status: number, message: string) { super(message); }
 }
 
@@ -54,6 +56,7 @@ export async function errorFrom(res: Response): Promise<HttpError> {
   const err = new HttpError(res.status, reason || plain(res.status) || `Something went wrong (${res.status}).`);
   if (data && typeof data === "object" && "updating" in data && data.updating === true) err.updating = true;
   if (data && typeof data === "object" && "code" in data && typeof data.code === "string") err.code = data.code;
+  if (data && typeof data === "object" && "running" in data) err.running = data.running as CommandsRunning;
   return err;
 }
 

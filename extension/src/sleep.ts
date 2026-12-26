@@ -317,7 +317,11 @@ export class Sleep {
         };
         view.own.updateSleepRun(runId, { phases });
         this.emit({ type: "phase", userId, pool, runId, phase, state: result.ok ? "done" : "stopped" });
-        if (!result.ok) { ok = false; break; }
+        if (result.ok) continue;
+        ok = false;
+        // A Tidy too big for its limits would stop at them every night, so the dream and WAKE don't wait for it. The watermark
+        // does: the next Tidy has the rest.
+        if (phase !== "tidy" || !result.limit || state.stopped) break;
       }
       const status = ok ? "complete" : "partial";
       // A phase the plan's usage limit cut off: the rest waits for the reset, as a skipped run would.
@@ -494,7 +498,7 @@ export class Sleep {
 
   /**
    * One phase. Tidy is one session for each scope with something new (memory outside projects, then each project),
-   * and is done when all are; a night with only a line left for the dream has none. Dream and Wake read and write
+   * and is done when all are. One that stops at a limit doesn't hold up the others. A night with only a line left for the dream has none. Dream and Wake read and write
    * memory outside projects only.
    */
   private async phase(view: PoolView, userId: string, pool: Pool, runId: string, phase: SleepPhase, material: SleepMaterial,
@@ -502,14 +506,17 @@ export class Sleep {
     progress: { tidied: (scope: string) => void }): Promise<{ thread: string; ok: boolean; limit?: SleepLimit; error?: string }> {
     if (phase !== "tidy") return this.session(view, userId, pool, runId, phase, tidyScope(view), material, state, keepOut);
     let first: { thread: string; ok: boolean; limit?: SleepLimit; error?: string } | undefined;
+    let limit: SleepLimit | undefined;
     for (const project of tidyScopes(view, material)) {
       // Nothing of it is left to show once its threads went local-only during the run.
       if (!tidyScopes(view, shown(material, keepOut)).includes(project)) continue;
       const result = await this.session(view, userId, pool, runId, phase, tidyScope(view, project), material, state, keepOut);
       first ??= result;
-      if (!result.ok) return { ...result, thread: first.thread };
+      if (!result.ok && (!result.limit || state.stopped)) return { ...result, thread: first.thread };
+      if (result.limit) { limit ??= result.limit; continue; }
       progress.tidied(project ?? "");
     }
+    if (limit) return { thread: first!.thread, ok: false, limit };
     return first ?? { thread: "", ok: !state.stopped };
   }
 

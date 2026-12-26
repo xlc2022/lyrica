@@ -19,7 +19,7 @@ export interface MemorySections {
   recall?: string;
   /** What `recall` shows, by ID: the turn keeps it, for the "Recalled" marker and the eval. */
   recalled?: RecallShown;
-  /** The item from sleep this thread was started from: the agent opens with it. No other thread sees items. */
+  /** The item from sleep this thread was started from, until the agent has answered: it opens with it. No other thread sees items. */
   opening?: string;
   lastTalk?: Date;
 }
@@ -185,11 +185,14 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   const shown = (id: string) => !ctx.hide?.(id);
   const outside = at.stores.filter((s) => s.areas.includes(null));
   const mainPage = at.project && own.mainPageOf(at.project)?.id;
+  // By ID and not by last change, which `pageIndex` gives: a saved line would move its page to the front, and a new order is
+  // a changed section, sent whole again to every open conversation (principle 8).
+  const byId = <T>(rows: T[], id: (row: T) => string): T[] => rows.sort((a, b) => (id(a) < id(b) ? -1 : 1));
   const index = at.stores.flatMap(({ prefix, store, areas }) => [
     // A project's main page is in its project section, whole.
-    ...store.pageIndex(areas).filter((p) => !(prefix === "" && p.id === mainPage) && shown(prefix + p.id)).map((p) => `- [${prefix}${p.id}] ${p.title}: ${p.summary}`),
+    ...byId(store.pageIndex(areas), (p) => p.id).filter((p) => !(prefix === "" && p.id === mainPage) && shown(prefix + p.id)).map((p) => `- [${prefix}${p.id}] ${p.title}: ${p.summary}`),
     // A project is listed by its title and main page: neither shows where the project's own words are hidden.
-    ...(areas.includes(null) ? store.projectsIndex().filter((p) => !(prefix === "" && p.project === at.project) && shown(`${prefix}t:${p.project}`) && shown(`${prefix}p:${projectSlug(p.project)}`)).map((p) => `- Project "${p.title}"${p.summary ? `: ${p.summary}` : ""}`) : []),
+    ...(areas.includes(null) ? byId(store.projectsIndex(), (p) => p.project).filter((p) => !(prefix === "" && p.project === at.project) && shown(`${prefix}t:${p.project}`) && shown(`${prefix}p:${projectSlug(p.project)}`)).map((p) => `- Project "${p.title}"${p.summary ? `: ${p.summary}` : ""}`) : []),
   ]).join("\n");
   const about = outside.filter(({ prefix }) => shown(prefix + ABOUT_USER)).flatMap(({ prefix, store }) => {
     const text = pageText((store.get(ABOUT_USER)?.lines ?? []).filter((l) => shown(prefix + l.id)));
@@ -200,7 +203,8 @@ export async function memorySections(view: PoolView, prompt: string, ctx: Memory
   if (mainPage) for (const l of own.get(mainPage)?.lines ?? []) supplied.add(l.id);
   const recalled = ctx.recall && prompt.trim() ? await recallSections(view, at, prompt, ctx, supplied) : undefined;
   ctx.reached?.([...(recalled?.shown ? [...recalled.shown.lines, ...recalled.shown.context] : []), ...about.map((p) => p.id)]);
-  const item = own.itemForThread(ctx.threadId);
+  // Only until it has answered: an aborted, empty reply doesn't count.
+  const item = own.hasReply(ctx.threadId) ? undefined : own.itemForThread(ctx.threadId);
   return {
     notice: own.getThread(ctx.threadId)?.unlogged ? UNLOGGED_NOTICE : undefined,
     wake: at.project || !shown("wake") ? undefined : own.getWake(),

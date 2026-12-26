@@ -770,7 +770,7 @@ fn dialogs(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mu
             w::heading(ui, &format!("Unpair {}?", s.host_name(&fp)), theme::CHAT);
             ui.label(w::muted(ui, "Pairing again needs a new code."));
             w::actions(ui, |ui| {
-                let b = egui::Button::new(RichText::new("Unpair").color(egui::Color32::WHITE).font(theme::semibold(theme::BODY)))
+                let b = egui::Button::new(RichText::new("Unpair").color(c.panel).font(theme::semibold(theme::BODY)))
                     .stroke(egui::Stroke::NONE)
                     .fill(c.danger)
                     .min_size(egui::vec2(0.0, theme::TAP.1));
