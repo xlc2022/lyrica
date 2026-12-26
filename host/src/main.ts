@@ -93,11 +93,12 @@ if (vendor === "nvidia" && !computeCaps.size) {
 // 5.0 and up (its ggml-cuda CMakeLists; on a CMP, install.sh builds it for this host's cards). vLLM v0.32.0
 // builds 7.5 and up (torch_cuda_arch_list), as does ComfyUI's CUDA 13.0 PyTorch, CUDA 13 having dropped
 // older cards; stable-diffusion.cpp in its place is built for the CMP (70-real). The speech server's cuDNN 9.27
-// supports 7.5 and up (cuDNN's support matrix); beside a CMP, install.sh builds it with one that has Volta's.
+// supports 7.5 and up (cuDNN's support matrix); beside a CMP, or where no card is
+// newer than Volta, install.sh takes the image with one that has Volta's (engines.sh, volta_speech). The capabilities can come late.
 // Headless Koharu's libtorch (CUDA 13.2) runs on 7.5 and up (MODEL_COMPUTE): with no such card, or without
 // the engine, host-api neither lists it nor its starter.
 const koharuHere = engines.has("koharu") && (!computeCaps.size || [...computeCaps.values()].some((c) => c >= MODEL_COMPUTE.koharu!));
-const minCompute = { llamacpp: 5.0, vllm: 7.5, images: sdcpp ? 7.0 : 7.5, speech: cmpGpus.size ? 7.0 : 7.5 };
+const minCompute = { llamacpp: 5.0, vllm: 7.5, images: sdcpp ? 7.0 : 7.5, get speech() { return cmpGpus.size || (computeCaps.size && ![...computeCaps.values()].some((c) => c >= 7.5)) ? 7.0 : 7.5; } };
 const gpuMonitor = vendor === "nvidia" ? nvidiaMonitor : vendor === "amd" ? amdMonitor("/sys", { order: backend === "vulkan" ? "pci" : "kfd" }) : noGpus;
 const scheduler = new Scheduler({
   // Without the models folder's own device, loads show no progress, and the log says why at start.

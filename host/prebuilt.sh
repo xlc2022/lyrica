@@ -61,24 +61,33 @@ prebuilt_image() { echo "$PREBUILT_REGISTRY/lyrica-host-$1:$(prebuilt_tag "$1")"
 # $3 is 1, it pulls and carries its own tag as its content label; else to
 # nothing, saying why it will be built here instead. A pulled image is named
 # by its digest, so every later start runs exactly the image checked here
-# even if the tag is pushed again. Without a pull (--no-start: CI, on hosts
+# even if the tag is pushed again. When the registry can't be reached, an
+# image pulled before passes the same checks. Without a pull (--no-start: CI, on hosts
 # with no CMP, and Lyrica's model-host skill before its install step) it
 # stays the unchecked tag, which the next run without --no-start pulls and
 # checks, or builds.
 prebuilt_pick() {
   PREBUILT=$(prebuilt_image "$1")
-  local why repo=${PREBUILT%:*}
+  local why= pulled=pulled repo=${PREBUILT%:*} label digest
   if ! prebuilt_covers "$1" "$2"; then why="the published image isn't built for CUDA $2"
   elif [[ $3 != 1 ]]; then return
   else
     # A pull is quiet and can take many minutes: say so first, so the install doesn't look stuck.
     echo "$(prebuilt_for "$1"): pulling $PREBUILT, which can take a while."
-    docker pull -q "$PREBUILT" >/dev/null 2>&1 || why="$PREBUILT couldn't be pulled"
-  fi
-  if [[ -n ${why:-} ]]; then :
-  elif [[ $(docker image inspect -f '{{index .Config.Labels "org.lyrica.content"}}' "$PREBUILT" 2>/dev/null) != "${PREBUILT##*:}" ]]; then why="$PREBUILT doesn't carry its own tag as its content label"
-  elif ! PREBUILT=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$PREBUILT" 2>/dev/null | grep -m1 "^$repo@"); then why="the pulled image has no digest from $repo"
-  else echo "$(prebuilt_for "$1"): pulled $PREBUILT."; return
+    docker pull -q "$PREBUILT" >/dev/null 2>&1 || pulled=
+    label=$(docker image inspect -f '{{index .Config.Labels "org.lyrica.content"}}' "$PREBUILT" 2>/dev/null) || label=
+    digest=$(docker image inspect -f '{{range .RepoDigests}}{{println .}}{{end}}' "$PREBUILT" 2>/dev/null | grep -m1 "^$repo@") || digest=
+    if [[ $label == "${PREBUILT##*:}" && -n $digest ]]; then
+      if [[ -n $pulled ]]; then echo "$(prebuilt_for "$1"): pulled $digest."
+      else echo "$(prebuilt_for "$1"): $PREBUILT couldn't be pulled, so the copy already here is used."
+      fi
+      PREBUILT=$digest
+      return
+    fi
+    if [[ -z $pulled ]]; then why="$PREBUILT couldn't be pulled"
+    elif [[ $label != "${PREBUILT##*:}" ]]; then why="$PREBUILT doesn't carry its own tag as its content label"
+    else why="the pulled image has no digest from $repo"
+    fi
   fi
   echo "$(prebuilt_for "$1"): building $1 here from source, which takes a while the first time: $why."
   PREBUILT=

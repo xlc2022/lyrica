@@ -269,7 +269,7 @@ export class Host {
     if (pathname === "/host/v1/engines" && method === "POST") {
       const body = await readJson(req);
       onlyFields(body, ["engines"]);
-      const engines = this.engineChoice.change(body.engines);
+      const engines = this.engineChoice.change(body.engines, this.runtime?.scheduler.installed ?? []);
       const update = engines ? this.updates.requestEngines(engines) : this.updates.status();
       // Skip, or the choice as it was, answers the first-run page too.
       if (!this.state.get().enginesAsked) this.state.update((s) => { s.enginesAsked = true; });

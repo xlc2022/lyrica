@@ -402,12 +402,14 @@ if [[ $VENDOR != amd ]]; then
   [[ $AMD_FLAGS == 0 ]] || fail "--amd-backend and --hsa-override are for AMD GPUs only."
   AMD_BACKEND= HSA_OVERRIDE=
 fi
-CAPS= CMP_ONLY=0 CMP_IMAGES=0 CUDA_ARCHS=
+CAPS= CMP_ONLY=0 CMP_IMAGES=0 CUDA_ARCHS= CUDA_COMPAT=0
 DRIVER=${DRIVER:-}
 if [[ $VENDOR == nvidia ]]; then
   CAPS=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader | tr -d ' ' | sort -u | paste -sd' ' -)
   # What an image built here for these cards is compiled for.
   [[ -z $CAPS ]] || CUDA_ARCHS=$(tr ' ' '\n' <<<"$CAPS" | tr -d . | sort -u | sed 's/$/-real/' | paste -sd';' -)
+  # CUDA's forward-compat library runs on data-center cards and some workstation ones, never on these.
+  CUDA_COMPAT=$(nvidia-smi --query-gpu=compute_cap,name --format=csv,noheader | awk -F', *' '$1 >= 7.5 && $2 !~ /GeForce|TITAN|CMP/ { some = 1 } END { print some + 0 }')
   # A CMP 100-210: PCI ID 10de:1df4 or 10de:1d84.
   if nvidia-smi --query-gpu=pci.device_id --format=csv,noheader 2>/dev/null | grep -qiE '^0x(1df4|1d84)10de$'; then
     CMP=1
@@ -470,8 +472,8 @@ fi
 if engine_on kokoro; then
   SPEECH_FLAVOUR=cpu PREBUILT=
   if [[ $VENDOR == nvidia ]]; then
-    # cuDNN dropped Volta: a CMP 100-210 gets the last release tested with its kernels.
-    SPEECH_FLAVOUR=cuda; [[ $CMP == 0 ]] || SPEECH_FLAVOUR=cuda-volta
+    # cuDNN dropped Volta: a CMP 100-210, or a V100 with no newer card, gets the last release tested with its kernels.
+    SPEECH_FLAVOUR=cuda; ! volta_speech || SPEECH_FLAVOUR=cuda-volta
     prebuilt_pick "speech-$SPEECH_FLAVOUR" "" "$START"
   fi
   SPEECH_IMAGE=${PREBUILT:-lyrica-host-speech:$SPEECH_FLAVOUR}
@@ -515,8 +517,9 @@ if engine_on koharu; then
 fi
 # Project Maya (docs/briefs/maya-engine.md): its image is built here on
 # CUDA 13.0, which needs driver 580 or newer, for this host's cards (one architecture each, e.g. 120).
+# CUDA 13 can't compile for a card below 7.5.
 if engine_on maya; then
-  MAYA_ARCHS=$(tr ' ' '\n' <<<"$CAPS" | tr -d . | sort -un | paste -sd';' -)
+  MAYA_ARCHS=$(tr ' ' '\n' <<<"$CAPS" | awk '$1 >= 7.5' | tr -d . | sort -un | paste -sd';' -)
   FILES+=:compose.maya.yaml
   [[ $NVIDIA_CDI == 1 ]] && FILES+=:compose.maya.cdi.yaml
 fi

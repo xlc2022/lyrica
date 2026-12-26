@@ -123,6 +123,8 @@ host_commit() { api GET /host/v1/status | jq -r '.commit // empty' 2>/dev/null |
 host_models() { api GET /host/v1/status | jq -r '"\(.modelsFolder.path // "")|\([.modelsFolders[1:][]? | "\(.name)=\(.path)"] | join(":"))"' 2>/dev/null || true; }
 # The engines host-api runs with, sorted and joined by ",".
 host_engines() { api GET /host/v1/status | jq -r '.installed // [] | sort | join(",")' 2>/dev/null || true; }
+# The engines a host folder's settings run, written as host_engines writes them.
+settings_engines() { sed -n 's/^COMPOSE_PROFILES=//p' "$1/.env" | tail -n 1 | tr , '\n' | cat - <(echo llamacpp) | sed '/^$/d' | LC_ALL=C sort | paste -sd, -; }
 rgit() { git --git-dir="$REPO" "$@"; }
 
 settle "$PROBATION_SECONDS"
@@ -314,7 +316,8 @@ if [ -n "$MODELS" ]; then
     dirs+=("$CHECKED") names+="$name "
     EXTRA+=${EXTRA:+:}$name=$CHECKED
   done
-  if [ "$MODELS" = "$OLD_MODELS" ] && [ "$EXTRA" = "$OLD_EXTRA" ]; then set_state idle; say "$MODELS is already the models folder"; exit 0; fi
+  # The settings alone don't say so: install.sh writes them before the host runs on them, and may have been cut off.
+  if [ "$MODELS" = "$OLD_MODELS" ] && [ "$EXTRA" = "$OLD_EXTRA" ] && [ "$(host_models)" = "$MODELS|$EXTRA" ]; then set_state idle; say "$MODELS is already the models folder"; exit 0; fi
   [ -n "$OLD" ] && [ -n "$OLD_MODELS" ] || fail "no installed host (run install.sh)"
 fi
 
@@ -326,7 +329,7 @@ if [ "$ENGINES" != - ]; then
   for entry in "${entries[@]}"; do
     [ "$entry" != llamacpp ] && { grep -q "^$entry|" "$HOST_DIR/engines.conf" || [[ ,$OLD_ENGINES, == *,"$entry",* ]]; } || fail "not an engine"
   done
-  if [ "$(tr , '\n' <<<"$ENGINES" | sort)" = "$(tr , '\n' <<<"$OLD_ENGINES" | sort)" ]; then set_state idle; say "the engines are already ${ENGINES:-llamacpp alone}"; exit 0; fi
+  if [ "$(tr , '\n' <<<"$ENGINES" | sort)" = "$(tr , '\n' <<<"$OLD_ENGINES" | sort)" ] && [ "$(host_engines)" = "$(settings_engines "$HOST_DIR")" ]; then set_state idle; say "the engines are already ${ENGINES:-llamacpp alone}"; exit 0; fi
   [ -n "$OLD" ] || fail "no installed host (run install.sh)"
 fi
 
@@ -424,7 +427,7 @@ tree() { # commit: its root-owned tree's host folder, unpacked from the updater'
 answers() { # its host folder, commit, then the models folder and extra folders, if they were asked for
   [ "$(host_commit)" = "$2" ] || return 1
   [ -z "${3:-}" ] || [ "$(host_models)" = "$3|${4:-}" ] || return 1
-  [ "$ENGINES" = - ] || [ "$(host_engines)" = "$(sed -n 's/^COMPOSE_PROFILES=//p' "$1/.env" | tail -n 1 | tr , '\n' | cat - <(echo llamacpp) | sed '/^$/d' | LC_ALL=C sort | paste -sd, -)" ]
+  [ "$ENGINES" = - ] || [ "$(host_engines)" = "$(settings_engines "$1")" ]
 }
 switch() { # commit, version, then optional models folder and extra folders, or --engines and a list: install it from its tree; true once host-api answers with it
   local dir waited=0 version=$2 options=()

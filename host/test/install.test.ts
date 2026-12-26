@@ -12,8 +12,8 @@ function install(caps: string, ...args: string[]) {
 }
 
 /** install.sh in a fresh tree whose .env also holds `env` (lines), as the updater carries settings. */
-function installWith(given: string | null | { env: string; df: string }, caps: string, ...args: string[]) {
-  const { env, df } = given && typeof given === "object" ? given : { env: given, df: null };
+function installWith(given: string | null | { env: string | null; df?: string; card?: string; driver?: string }, caps: string, ...args: string[]) {
+  const { env, df, card = "", driver = "580.0" } = given && typeof given === "object" ? given : { env: given };
   const dir = mkdtempSync(join(tmpdir(), "lyrica-host-install-"));
   onTestFinished(() => rmSync(dir, { recursive: true }));
   const bin = join(dir, "bin"), models = join(dir, "models");
@@ -27,9 +27,10 @@ function installWith(given: string | null | { env: string; df: string }, caps: s
   stub("nvidia-smi", `case "$1" in
     -L) exit 0 ;;
     --query-gpu=name) echo "Test GPU" ;;
-    --query-gpu=driver_version) echo "580.0" ;;
-    # A CMP 100-210, or an RTX 4090 for 8.9.
-    --query-gpu=pci.device_id) if [[ $TEST_CAPS == 8.9 ]]; then echo "0x268410de"; else echo "0x1df410de"; fi ;;
+    --query-gpu=driver_version) echo "$TEST_DRIVER" ;;
+    # A CMP 100-210, or an RTX 4090 for 8.9; a V100 or another card when TEST_CARD names one.
+    --query-gpu=pci.device_id) if [[ $TEST_CAPS == 8.9 || -n $TEST_CARD ]]; then echo "0x268410de"; else echo "0x1df410de"; fi ;;
+    --query-gpu=compute_cap,name) while IFS= read -r cap; do echo "$cap, \${TEST_CARD:-NVIDIA GeForce RTX 4090}"; done <<<"$TEST_CAPS" ;;
     --query-gpu=index,pci.device_id)
       echo "0, 0x1df410de"
       if [[ $TEST_CAPS == *$'\\n'* ]]; then echo "1, 0x000010de"; fi ;;
@@ -41,6 +42,7 @@ function installWith(given: string | null | { env: string; df: string }, caps: s
   stub("docker", `case "$*" in
     'compose version'|info) ;;
     *'.Runtimes'*) echo nvidia ;;
+    *'.CDISpecDirs'*) echo '["/etc/cdi"]' ;;
     *'.FirewallBackend.Driver'*) echo iptables ;;
     *'.DockerRootDir'*) echo / ;;
     'compose build') echo build >>pulls ;;
@@ -49,6 +51,7 @@ function installWith(given: string | null | { env: string; df: string }, caps: s
     *) exit 99 ;;
   esac`);
   stub("ip", "exit 0");
+  stub("nvidia-ctk", "exit 0");
   if (df) stub("df", df);
   stub("id", "echo 1000");
   stub("iptables", "exit 99");
@@ -59,7 +62,7 @@ function installWith(given: string | null | { env: string; df: string }, caps: s
   const result = spawnSync("bash", ["./install.sh", "--yes", ...args], {
     cwd: dir, encoding: "utf8", timeout: 10_000,
     env: {
-      PATH: `${bin}:${process.env.PATH}`, LC_ALL: "C", TEST_CAPS: caps,
+      PATH: `${bin}:${process.env.PATH}`, LC_ALL: "C", TEST_CAPS: caps, TEST_CARD: card, TEST_DRIVER: driver,
       // Someone types --engines by hand; the updater's --engines comes with --prepare here.
       ...(args.includes("--engines") && !args.includes("--prepare") ? {} : { LYRICA_HOST_UPDATING: "1" }), LYRICA_HOST_COMMIT: "a".repeat(40), LYRICA_HOST_VERSION: "test-release",
       LYRICA_HOST_REGISTRY: "registry.example/test",
@@ -201,9 +204,39 @@ it("keeps the engines .env names through an update, with those that can't run no
 });
 
 it("takes --engines, and refuses one that doesn't exist or can't run here", () => {
-  expect(engines(fresh("7.0", "--engines", "comfyui,maya").settings)).toEqual(["sdcpp,maya", "sdcpp,maya"]);
+  expect(engines(fresh("7.0", "--engines", "comfyui,kokoro").settings)).toEqual(["sdcpp,kokoro", "sdcpp,kokoro"]);
   expect(fresh("7.0", "--engines", "vlm").stderr).toContain("\"vlm\" isn't an engine. The engines are: comfyui sdcpp vllm whispercpp kokoro qwen-tts koharu maya strata.");
   expect(fresh("7.0", "--engines", "koharu").stderr).toContain("Headless Koharu needs an NVIDIA GPU of compute capability 7.5 or newer.");
+});
+
+it("picks and offers only engines the driver can run", () => {
+  const on = (driver: string, card: string, caps = "8.9", env: string | null = null, ...args: string[]) =>
+    installWith({ env, driver, card }, caps, "--no-start", "--no-lan", "--tailscale", "test-host", "--models", "/tmp", ...args);
+  const old = on("550.90", "NVIDIA GeForce RTX 4090");
+  expect(old.status, old.stdout + old.stderr).toBe(0);
+  expect(engines(old.settings)).toEqual(["", ""]);
+  expect(old.stdout).toContain("ComfyUI left out: it needs NVIDIA driver 580 or newer (this host has 550.90).");
+  // CUDA's forward-compat library runs vLLM's image from 570, on data-center cards alone.
+  const chosen = "ENGINES=comfyui,vllm,kokoro,qwen-tts,koharu\n";
+  expect(engines(on("575.51", "NVIDIA GeForce RTX 4090", "8.9", chosen).settings)[1]).toBe("kokoro,qwen-tts");
+  expect(engines(on("575.51", "NVIDIA A100-SXM4-80GB", "8.0", chosen).settings)[1]).toBe("vllm,kokoro,qwen-tts");
+  expect(engines(on("550.90", "NVIDIA A100-SXM4-80GB", "8.0", chosen).settings)[1]).toBe("kokoro,qwen-tts");
+  // Blackwell's Qwen3-TTS image is CUDA 13.
+  expect(engines(on("575.51", "NVIDIA RTX PRO 6000", "12.0", chosen).settings)[1]).toBe("vllm,kokoro");
+});
+
+it("gives a V100 alone the speech image with Volta's kernels, and none of the engines that dropped it", () => {
+  const v100 = { env: "MAYA=1\n", card: "Tesla V100-SXM2-16GB" };
+  const run = installWith(v100, "7.0", "--no-start");
+  expect(run.status, run.stdout + run.stderr).toBe(0);
+  expect(engines(run.settings)[1]).toBe("kokoro,qwen-tts");
+  expect(run.settings).toContain("SPEECH_FLAVOUR=cuda-volta\n");
+  expect(run.settings).toContain("SPEECH_QWEN_FLAVOUR=cu126\n");
+  // Beside a newer card, Maya is built for that one alone, and Kokoro runs there.
+  const both = installWith(v100, "7.0\n12.0", "--no-start");
+  expect(both.settings).toMatch(/^COMPOSE_PROFILES=comfyui,.*,maya$/m);
+  expect(both.settings).toContain("MAYA_ARCHS=120\n");
+  expect(both.settings).toContain("SPEECH_FLAVOUR=cuda\n");
 });
 
 it("takes Strata on a V100-class card only, from the published image for that card alone", () => {
@@ -242,15 +275,16 @@ it("picks from Docker's build cache only what was built on an uninstalled engine
 });
 
 it("tells host-api what this machine offers, and that an older updater can't change it", () => {
-  const json = (vars: string) => JSON.parse(spawnSync("bash", ["-c", `. ./engines.sh; systemctl() { return 1; }; VENDOR=nvidia AMD_BACKEND= CMP=0 CMP_ONLY=0 CMP_IMAGES=0 CAPS=8.6 DRIVER=575.51 ENGINES_ASK=; ${vars}; load_engines; engines_json`], { cwd: host, encoding: "utf8" }).stdout);
+  const json = (vars: string) => JSON.parse(spawnSync("bash", ["-c", `. ./prebuilt.sh; . ./engines.sh; systemctl() { return 1; }; VENDOR=nvidia AMD_BACKEND= CMP=0 CMP_ONLY=0 CMP_IMAGES=0 CUDA_COMPAT=0 CAPS=8.6 DRIVER=575.51 ENGINES_ASK=; ${vars}; load_engines; engines_json`], { cwd: host, encoding: "utf8" }).stdout);
   const nvidia = json("WANTED=(comfyui) ENGINES_ASK=1");
   expect(nvidia).toMatchObject({ asked: false, wanted: ["comfyui"], locked: "Run install.sh on the host once to change engines from here." });
   expect(nvidia.engines.map((e: { id: string }) => e.id)).toEqual(["llamacpp", "comfyui", "vllm", "whispercpp", "kokoro", "qwen-tts", "koharu", "maya", "strata"]);
   expect(nvidia.engines.at(-2)).toMatchObject({ disk: null, reason: "needs NVIDIA driver 580 or newer (this host has 575.51)" });
   expect(nvidia.engines.at(-1)).toMatchObject({ reason: "needs a V100-class NVIDIA GPU (compute capability 7.0)" });
-  // whisper.cpp runs on a CMP 100-210, but on no other card before Turing.
+  // whisper.cpp runs on Volta, a CMP 100-210 included, but on no older card.
   const whisper = (vars: string) => json(`WANTED=() ${vars}`).engines.find((e: { id: string }) => e.id === "whispercpp").reason;
-  expect(whisper("CAPS=7.0")).toBe("needs an NVIDIA GPU of compute capability 7.5 or newer");
+  expect(whisper("CAPS=6.1")).toBe("needs an NVIDIA GPU of compute capability 7.0 or newer");
+  expect(whisper("CAPS=7.0")).toBeUndefined();
   expect(whisper("CAPS=7.0 CMP=1 CMP_ONLY=1 CMP_IMAGES=1")).toBeUndefined();
   expect(json("WANTED=() VENDOR=amd AMD_BACKEND=vulkan").engines[1]).toMatchObject({ id: "comfyui", download: null, disk: null });
 });

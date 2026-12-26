@@ -461,6 +461,20 @@ describe("lyrica-host-update --engines", () => {
     expect(w.enginesNow()).toEqual(["comfyui"]);
   });
 
+  it("installs again what the settings name but the host doesn't run, after a run cut off partway", async () => {
+    const w = await world();
+    // install.sh had written the settings; the engines never started.
+    const env = join(w.checkout, "host", ".env");
+    writeFileSync(env, readFileSync(env, "utf8").replace(/^(ENGINES|COMPOSE_PROFILES)=.*$/gm, "$1=comfyui,kokoro"));
+    const r = await ask(w, "comfyui,kokoro");
+    expect(r.code, r.err).toBe(0);
+    expect(w.enginesNow()).toEqual(["comfyui", "kokoro"]);
+    // The same again changes nothing.
+    const installs = w.installs().length;
+    expect((await ask(w, "comfyui,kokoro")).err).toContain("the engines are already comfyui,kokoro");
+    expect(w.installs()).toHaveLength(installs);
+  });
+
   it("goes back to the engines before when the host doesn't come up with the new ones", async () => {
     const w = await world();
     expect((await ask(w, "comfyui,koharu")).code).not.toBe(0);
@@ -535,6 +549,11 @@ describe("POST /host/v1/update", () => {
     expect((await engines([])).status).toBe(200);
     expect((await choice()).asked).toBe(true);
     expect(existsSync(join(dir, "inbox", "request.json"))).toBe(false);
+    // Chosen but not running, as after a change cut off partway: asked for again.
+    writeFileSync(join(dir, "status", "engines.json"), JSON.stringify({ ...file, wanted: ["comfyui"] }));
+    expect((await engines(["comfyui"])).status).toBe(202);
+    rmSync(join(dir, "inbox", "request.json"));
+    writeFileSync(join(dir, "status", "engines.json"), JSON.stringify(file));
     const asked = await engines(["llamacpp", "comfyui"]);
     expect(asked.status).toBe(202);
     expect(asked.body.update).toMatchObject({ state: "requested", engines: ["comfyui", "maya"] });
