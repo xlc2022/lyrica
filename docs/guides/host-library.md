@@ -128,7 +128,7 @@ next message in the first chat takes longer, because the model reads that
 chat again. A chat with a picture takes longer on each message.
 
 The processor reads the pictures, which is slow. On a four-core processor, a
-small picture (512 pixels) takes 5 minutes and a photo takes approximately 16
+small picture (512 pixels) takes 5 minutes and a photo takes approximately 26
 minutes. To send no pictures to this model, set **Vision** to off in
 **Settings → Serving**.
 

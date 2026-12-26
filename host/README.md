@@ -507,7 +507,7 @@ capability 7.0. The reasons, sources and open tests are in
 - **Pictures** are read on the processor, so they take no GPU memory,
   but they are slow. On a four-core processor, 256 px took 77 seconds and
   512 px took 5 minutes. Larger pictures are scaled down to 896 px, which
-  takes approximately 16 minutes. The same picture is not read twice.
+  takes approximately 26 minutes. The same picture is not read twice.
 - **Drafting** uses the DFlash drafter and is exact: it changes the speed and
   not the text.
 - **Conversations.** The engine keeps one. A request from another chat

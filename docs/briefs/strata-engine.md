@@ -61,12 +61,17 @@ disk. When the live state can't continue, the engine goes back to that copy
 and reads only what follows. This also covers a long reply whose text the next
 prompt changes, and **Stop** while a prompt is read. It takes no GPU memory.
 
+Measured on the test host without the patch, at about 98K tokens: a reply sent
+back unchanged read 33 tokens, one sent back changed and shorter read all
+98,375 (129 seconds), and one of 5,041 tokens read all 103,816 (138 seconds)
+even when unchanged.
+
 These still read the whole conversation again:
 
 - another conversation or a side request on the same model, since the engine
   keeps one conversation;
-- each turn of a conversation with a picture in it (Strata fixed this in
-  v0.2.42);
+- each turn of a conversation with a picture in it, 30 seconds for 30K tokens
+  (Strata fixed this in v0.2.42);
 - the first turn of a new day, since the model's template puts the date at
   the top.
 
@@ -80,12 +85,12 @@ test host's four-core i5-4590, with the build made by hand:
 | --- | --- | --- |
 | 256 px | 77 s | 2 s |
 | 512 px | 318 s | 2 s |
-| 896 px, the largest it reads | not finished after 5 minutes; about 16 minutes by its size | |
+| 896 px, the largest it reads | 26 min 29 s | |
 
 - A larger picture is scaled down to 896 px. Every picture is stretched to a
   square, so a wide screenshot loses its proportions. Reading one is untested.
 - Strata ends an engine that says nothing for 300 seconds. The host's config
-  allows two hours (`engine_silence_s`), enough for the four pictures a
+  allows four hours (`engine_silence_s`), enough for the four pictures a
   request may carry. An engine that has stopped working is still ended after
   90 seconds. The answer's stream carries a keep-alive every 10 seconds, so
   no time limit of the host or lyricad ends it.

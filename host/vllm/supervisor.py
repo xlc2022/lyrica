@@ -446,10 +446,12 @@ def strata_config(spec, tokenizer):
         "exe": f"{STRATA}/strata-glimmer", "args": args, "cwd": f"{STRATA}/terminal", "tokenizer": tokenizer,
         "model_name": spec["name"], "gpu": spec["gpus"], "cuda": 12, "arch": "muse-glimmer", "answer_room": False,
         "sampling": MUSE_SAMPLING,
-        # The engine says nothing while the processor reads a picture, which can take over 15 minutes, and a request
+        # The engine says nothing while the processor reads a picture, which can take half an hour, and a request
         # may carry four. Strata ends a silent engine after 300 s unless told otherwise; one that has stopped working
         # is still ended after 90 s.
-        "engine_silence_s": 7200,
+        "engine_silence_s": 14400,
+        # Without an API key it answers 403 to a name it wasn't told of; host-api calls http://strata:<port>.
+        "allowed_hosts": ["strata"],
         # Its loop breaker rewrites what the model writes. All 13 layers with a full cache stay on the GPU.
         "env": {"GLIMMER_LOOP_BREAK": "0", "GLIMMER_KV_RESIDENT": "13"},
     }
