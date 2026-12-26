@@ -25,9 +25,7 @@ visible with the primary action last. Keep immediate settings in their own
 scrolling body. The [model host](../host/README.md#the-dashboard) serves
 its own markup and styles.
 
-A part loaded on demand (the emoji picker, the workflow graph) stands in an
-`ErrorBoundary` that says it didn't load; one around the whole app says the
-page stopped working. After an update, the page loads again once a login or
+After an update, the page loads again once a login or
 unlock is done (`App.tsx`, by the `build` in `/api/state`).
 
 A form saves only what the person changed. An edited list (rules, checks,

@@ -1,8 +1,6 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { App, Gate } from "./App.tsx";
-import { agentName } from "./name.ts";
-import { ErrorBoundary, ErrorText } from "./ui.tsx";
+import { App } from "./App.tsx";
 // IBM Plex, self-hosted in the build (web/public/OFL.txt is its licence); the Latin faces only.
 import "@fontsource/ibm-plex-sans/latin-400.css";
 import "@fontsource/ibm-plex-sans/latin-500.css";
@@ -26,8 +24,4 @@ if (vv) {
   fit();
 }
 
-createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <ErrorBoundary fallback={<Gate title={agentName()}><ErrorText error="The page stopped working. Reload it." /></Gate>}><App /></ErrorBoundary>
-  </StrictMode>,
-);
+createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

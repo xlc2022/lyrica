@@ -1,5 +1,5 @@
 // Small pieces shared by every page.
-import { Component, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Markdown, { type Components, type Options } from "react-markdown";
 import { Icon } from "./icons.tsx";
@@ -45,13 +45,6 @@ export function useDrawer(onEscape: () => void): RefObject<HTMLElement | null> {
     return () => removeEventListener("keydown", key);
   }, []);
   return ref;
-}
-
-/** Shows `fallback` in place of a part that failed to draw or to load, so the rest of the page stays. */
-export class ErrorBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
-  override state = { failed: false };
-  static getDerivedStateFromError() { return { failed: true }; }
-  override render() { return this.state.failed ? this.props.fallback : this.props.children; }
 }
 
 /** What was typed or opened in cards that are drawn afresh when a stored message replaces its live copy, by the card's key. In memory only. */

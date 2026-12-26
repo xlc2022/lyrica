@@ -1,9 +1,9 @@
 // Reactions on a message (docs/ux.md §6): chips under the message, the React button in its header line,
 // a quick row of favourites and the full picker with search and categories.
-import { lazy, Suspense, useCallback, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import type { Reaction } from "./api.ts";
 import { Icon } from "./icons.tsx";
-import { ErrorBoundary, useDismiss } from "./ui.tsx";
+import { useDismiss } from "./ui.tsx";
 
 /** The favourites in the quick row, with their names for screen readers and tooltips. */
 const QUICK: [string, string][] = [["🙏", "folded hands"], ["👍", "thumbs up"], ["❤️", "heart"], ["🎉", "tada"], ["👀", "eyes"], ["🚀", "rocket"]];
@@ -69,11 +69,9 @@ export function ReactButton({ n, reactions, reactor }: { n: number; reactions: R
       )}
       {open === "full" && (
         <div className="full" role="dialog" aria-label="Pick an emoji">
-          <ErrorBoundary fallback={<p className="error small picker-wait" role="alert">The emoji list didn't load. Reload the page.</p>}>
-            <Suspense fallback={<div className="muted small picker-wait">Loading emoji…</div>}>
-              <FullPicker onPick={pick} />
-            </Suspense>
-          </ErrorBoundary>
+          <Suspense fallback={<div className="muted small picker-wait">Loading emoji…</div>}>
+            <FullPicker onPick={pick} />
+          </Suspense>
         </div>
       )}
     </span>
