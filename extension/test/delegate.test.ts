@@ -633,6 +633,30 @@ describe("delegate", () => {
     fg.stop();
   });
 
+  it("stops at a question asked beside another tool call, and takes a message sent meanwhile as its answer", async () => {
+    const s = await setup();
+    const g = gate();
+    s.cloud.respond(async (r) => {
+      if (r.messages.some((m) => m.role === "tool")) return { text: `Painted: ${told(r)}` };
+      if (told(r) === "paint the fence") await g.opened;
+      return { tools: [{ name: "ask_parent", args: { question: "Which colour?" } }, { name: "recall", args: { query: "colour" } }] };
+    });
+    const parent = s.thread();
+    const beside = await s.run(parent, { task: "paint the shed", role: "scout" }, true);
+    expect(beside.status).toBe("question");
+    expect(s.cloud.requests).toHaveLength(1);
+    beside.answer("Blue.");
+    await beside.ended;
+    expect(beside.result).toBe("Painted: Blue.");
+
+    const met = s.delegation.start(parent, { task: "paint the fence", role: "scout" }, { background: true, budget: s.delegation.newBudget() });
+    await until(() => s.cloud.requests.some((r) => told(r) === "paint the fence"));
+    expect(s.delegation.message(parent, met.id, { text: "Use green." }, { budget: s.delegation.newBudget() }).how).toBe("joined");
+    g.open();
+    await met.checkpoint();
+    expect(met).toMatchObject({ status: "finished", result: "Painted: Use green." });
+  });
+
   it("keeps a subagent's question waiting with no clock, doesn't hold an update's drain while it waits, and the answer continues it", async () => {
     const s = await setup();
     s.cloud.respond((r) => (told(r).includes("Blue.") ? { text: "Painted it blue." } : { tools: [{ name: "ask_parent", args: { question: "Which colour?" } }] }));
@@ -837,6 +861,51 @@ describe("delegate", () => {
     await Promise.all([first.ended, second.ended]);
     expect(second.result).toBe("done: second");
     expect(s.models.localOnlyThreads(s.ada.id)).toContain(second.subagents[0]!.ctx.threadId);
+  });
+
+  it("Stop ends a turn whose message waits for the folders another subagent holds, and the message goes nowhere", async () => {
+    const s = await setup({ workspace: (m) => new Workspace(m.keyring, m.users, { excludePorts: [], threadTmp: "home" }) });
+    let first = "";
+    let call: object = {};
+    s.cloud.respond((r) => {
+      if (!isSub(r)) return { tools: [{ name: "delegate", args: call }] };
+      return told(r) === "ask" ? { tools: [{ name: "ask_parent", args: { question: "Which?" } }] } : { text: `done: ${told(r)}` };
+    });
+    const parent = s.thread();
+    const done = await s.run(parent, { task: "dig", role: "worker" });
+    first = done.id;
+    call = { action: "message", id: first, message: "carry on" };
+    const holder = await s.run(parent, { task: "ask", role: "worker" }, true);
+    // A background message returns at once.
+    const later = s.delegation.message(parent, done.id, { text: "rake" }, { background: true, budget: s.delegation.newBudget() });
+    await later.opened;
+    later.run.stop();
+    await later.run.ended;
+
+    const p = await s.open(parent);
+    try {
+      const turn = p.session.prompt("go on");
+      await until(() => p.session.messages.some((m) => m.role === "assistant" && JSON.stringify(m).includes("carry on")));
+      await sleep(100);
+      await p.session.abort();
+      await turn;
+      expect(JSON.stringify(p.session.messages)).toContain("the message never reached run");
+
+      // Stop while the agent only waits for a new run in the same line leaves that run in it.
+      const other = s.delegation.start(parent, { task: "weed", role: "worker" }, { background: true, budget: s.delegation.newBudget() });
+      call = { action: "wait", id: other.id };
+      const waits = p.session.prompt("wait for it");
+      await until(() => other.awaited);
+      await p.session.abort();
+      await waits;
+      expect(JSON.stringify(p.session.messages)).toContain(`Stopped waiting; run ${other.id} carries on`);
+      holder.answer("That one.");
+      await Promise.all([holder.ended, other.ended]);
+      expect(other.result).toBe("done: weed");
+      expect(s.cloud.requests.filter((r) => ["carry on", "rake"].includes(told(r)))).toEqual([]);
+    } finally {
+      p.dispose();
+    }
   });
 
   it("sends nothing of a queued subagent that is stopped, and gives the next one its turn", async () => {

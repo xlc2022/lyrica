@@ -143,6 +143,7 @@ class Slots {
   private used = 0;
   private readonly waiting: (() => void)[] = [];
   constructor(private readonly max: number) {}
+  get full(): boolean { return this.used >= this.max; }
   async acquire(signal: AbortSignal): Promise<() => void> {
     if (signal.aborted) throw stopped(signal);
     if (this.used < this.max) this.used++;
@@ -359,6 +360,15 @@ function piBody(d: Delegation, sub: Subagent, session: AgentSession, dispose: ()
       sub.count(u.input + u.cacheRead + u.cacheWrite, u.output);
     }
   });
+  // A question ends the turn, also when the same reply called other tools. A message that came while it was asked is the answer.
+  const finishTurn = session.agent.finishTurn;
+  session.agent.finishTurn = async (turn, signal) => {
+    const decision = (await finishTurn?.(turn, signal)) ?? undefined;
+    if (sub.question === undefined) return decision;
+    if (!session.agent.hasQueuedMessages()) return { action: "end" };
+    sub.question = undefined;
+    return decision;
+  };
   return {
     async send(said) {
       if (!said.from) return session.prompt(said.text);
@@ -604,8 +614,8 @@ export class Delegation {
    * the same run, with its model and workspace worked out again from the
    * parent's current settings. `thread` picks the subagent where the run has
    * several. A message from a user is told to the parent thread too.
-   * `opened` settles once the message has reached the subagent, or rejects
-   * with the reason it couldn't.
+   * `opened` settles once the message has reached the subagent, or waits for
+   * the folders another writer holds, or rejects with the reason it couldn't.
    */
   message(parent: Parent, id: string | undefined, said: Said, opts: { thread?: string; budget: { left: number }; background?: boolean }): Messaged {
     this.recover(parent.user.id);
@@ -664,16 +674,17 @@ export class Delegation {
   /** A subagent that had ended, continued in its own thread. */
   private async resume(run: Run, row: SubagentRecord, said: Said, opened: { resolve: () => void; reject: (err: Error) => void }): Promise<string> {
     let sub: Subagent;
+    let waited = false;
     try {
       const role = this.role(run.parent.user.id, row.role, "worker");
       // A model it already ran on was allowed then. A claude run of an earlier release goes on with a strong model.
       const pick: ModelPick = row.pick && "claude" in row.pick ? { tier: "strong" }
         : row.pick && "model" in row.pick ? { model: this.named(run, row.pick.model, false) } : { tier: row.pick?.tier ?? role.tier };
-      sub = await this.open(run, role, pick, row.narrowing ?? {}, row);
+      sub = await this.open(run, role, pick, row.narrowing ?? {}, row, "", [], false, undefined, false, () => { waited = true; opened.resolve(); });
       opened.resolve();
     } catch (err) {
-      // Its caller is told at once, so it isn't delivered again.
-      run.delivered = true;
+      // Its caller is told at once, so it isn't delivered again; one that waited for the folders has gone on.
+      if (!waited) run.delivered = true;
       opened.reject(err as Error);
       throw err;
     }
@@ -1100,9 +1111,10 @@ export class Delegation {
    * they are now: on a new thread, or on the thread of one being continued
    * (`earlier`). Each counts against the request's budget. A writer without
    * worktrees first waits until no other writer is in the parent's folders,
-   * unless its run already holds them for it (`foldersHeld`).
+   * unless its run already holds them for it (`foldersHeld`); `waiting` is
+   * called if it has to.
    */
-  private async open(run: Run, role: Role, pick: ModelPick, narrowing: Narrowing, earlier: SubagentRecord | undefined, task = "", worktrees: Worktree[] = [], fork = false, title?: string, foldersHeld = false): Promise<Subagent> {
+  private async open(run: Run, role: Role, pick: ModelPick, narrowing: Narrowing, earlier: SubagentRecord | undefined, task = "", worktrees: Worktree[] = [], fork = false, title?: string, foldersHeld = false, waiting?: () => void): Promise<Subagent> {
     const { parent } = run;
     const { models, workspace } = this.o;
     const writer = !!workspace && !role.readOnly && !narrowing.readOnly;
@@ -1123,7 +1135,12 @@ export class Delegation {
     checked();
     if (run.budget.left <= 0) throw new Error(`this request has already started ${this.limits.runsPerRequest} subagents`);
     run.budget.left--;
-    const release = writer && !worktrees.length && !foldersHeld ? await this.lock(this.writers, run, 1).acquire(run.abort.signal) : () => {};
+    let release = () => {};
+    if (writer && !worktrees.length && !foldersHeld) {
+      const folders = this.lock(this.writers, run, 1);
+      if (folders.full) waiting?.();
+      release = await folders.acquire(run.abort.signal);
+    }
     const view = this.o.memory.openThreadView(parent.user.id, parent.pool);
     try {
       if (!view.own.getThread(parent.threadId)) throw new Error("its parent thread was forgotten");
@@ -1278,7 +1295,7 @@ export interface Messaged {
   threadId: string;
   role: string;
   how: "joined" | "answered" | "continued";
-  /** Settles once the message has reached the subagent; rejects with the reason a continued one couldn't open. */
+  /** Settles once the message has reached the subagent, or waits for the folders another writer holds; rejects with the reason a continued one couldn't open. */
   opened: Promise<void>;
 }
 

@@ -956,7 +956,7 @@ Custom roles override built-ins by name.
   model context plus project new-thread choices, including the same
   Conversation seeding as a project child start. Queued
   threads, paused routines and paused or hidden projects wait. Routine
-  turns share the child at-once budget; a working last run or daily cap advances without
+  turns share the child at-once budget; a last run that works, or whose note waits for a model, or the daily cap advances without
   firing. Missed runs otherwise fire once with their due count. Wake-ups
   at the cap wait. Last-run destination tracking is in memory and is cleared on
   Lock or restart; interrupted turns do not resume after a restart.
@@ -1121,7 +1121,9 @@ Custom roles override built-ins by name.
   `HostedThread.wakeChild`: a hidden custom message with `triggerTurn: true`
   ("Read the child thread notices since your last reply, …"),
   through the ordinary model preparation, turn events and storage. Pending
-  wake metadata is in memory only; stored notices survive a restart.
+  wake metadata is in memory only; stored notices survive a restart, and
+  at unlock `ChildThreads.recover` wakes each parent for one that asked for
+  a wake (`details.wakes`) and that it hasn't answered.
   `noticed` prevents repeated error wakes until a child reports or the
   user writes there. `ChildThreads.watchIdle(now)`, called by the daemon
   tick unless an update drains, wakes an idle project chat with

@@ -45,7 +45,7 @@ async function setup(pool: Pool = "general", project = false, concurrency = 2) {
     await idle(id);
   };
   const messages = async (id = thread.id) => (await ada.get<MessagePage>(`${u}/threads/${pool}/${enc(id)}/messages`)).body.messages;
-  return { rt, ...dm, get ada() { return ada; }, u, pool, thread, path, requests, own, add, tick, idle, fired, messages,
+  return { rt, ...dm, get ada() { return ada; }, u, pool, thread, path, model, requests, own, add, tick, idle, fired, messages,
     answer: (fn: typeof answer) => { answer = fn; }, unlock: async () => { ada = await login(dm.base, "ada", "pw"); } };
 }
 
@@ -129,6 +129,21 @@ describe("routine storage and firing", () => {
     s.answer(() => ({ text: "Checked." }));
     s.tick(2);
     await s.fired(2, second.id);
+  });
+
+  it("skips runs while the last one's note waits for a machine that is off", async () => {
+    const s = await setup();
+    s.add(true);
+    const ep = (await s.ada.get<EndpointInfo[]>(`${s.u}/endpoints`)).body.find((e) => e.kind === "local")!;
+    await s.model.stop();
+    await s.ada.post(`${s.u}/endpoints/${ep.id}/discover`);
+    const runs = () => s.own(o => o.listThreads()).filter(t => t.title === "Every hour");
+    for (const hour of [1, 2, 3]) {
+      s.tick(hour);
+      await expect.poll(() => s.own(o => o.routines())[0]!.nextAt).toBe(at(hour + 1).toISOString());
+      await expect.poll(() => runs().every(t => { const h = s.d.services!.host.peek(s.rt.ada.id, "general", t.id); return h?.working && !h.busy; }) && runs().length > 0).toBe(true);
+    }
+    expect(runs()).toHaveLength(1);
   });
 
   it("locked missed runs fire once at unlock with the number due, surviving restart", async () => {
@@ -226,7 +241,7 @@ async function setupStore(pool: Pool = "general", project = false, concurrency =
     get: (_user: string, _pool: Pool, id: string) => ({ send: async (text: string, opts: { routine?: string; wakeup?: string }) => {
       busy.add(id); sent.push({ thread: id, text, opts }); return { queued: false };
     } }),
-    peek: () => undefined,
+    peek: (_user: string, _pool: Pool, id: string) => (busy.has(id) ? { working: true } : undefined),
     changed: () => {},
   } as unknown as ThreadHost;
   let paused = false;

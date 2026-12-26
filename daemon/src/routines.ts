@@ -26,8 +26,9 @@ export class Routines {
     for (const key of this.lastRun.keys()) if (key.startsWith(`${userId}/`)) this.lastRun.delete(key);
   }
 
-  /** The last run ended; a later user turn is not that run. */
+  /** The last run ended; a later user turn is not that run. One whose note still waits for a model hasn't run yet. */
   ended(userId: string, pool: Pool, thread: string): void {
+    if (this.o.host().peek(userId, pool, thread)?.working) return;
     for (const [key, target] of this.lastRun) {
       if (key.startsWith(`${userId}/${pool}/`) && target === thread) this.lastRun.delete(key);
     }
@@ -63,7 +64,7 @@ export class Routines {
         if (!r || r.paused || !view.own.getThread(r.thread)) return;
         if (this.o.children.routineWaiting(userId, pool, r.thread)) return;
         const last = this.lastRun.get(key);
-        const busy = !!last && this.o.host().busy(userId, pool, last);
+        const busy = !!last && !!this.o.host().peek(userId, pool, last)?.working;
         // A busy previous run is skipped even if it occupies the last slot.
         if (busy) {
           view.own.advanceRoutine(id, nextRun(r.schedule, now, zone).toISOString());
