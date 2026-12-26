@@ -925,6 +925,10 @@ The addressed user's session and loaded key are required, checked on every
 event and at the 25-second keep-alive. Logout and Lock end the stream;
 closing it removes its listener.
 
+This stream, the thread stream and `GET …/sleep/events` are all written by
+`eventStream` (`daemon/src/routes/shared.ts`), which checks the login and
+stops the stream's listener and timer as soon as the stream ends.
+
 ## Subagents
 
 `lyricad` builds one `Delegation` (Delegation's default limits). Every hosted
