@@ -30,7 +30,10 @@ RUN test -n "$CUDA_ARCHS" && \
     cmake -S engine/src/glimmer -B /build -DCMAKE_BUILD_TYPE=Release -DSTRATA_ENABLE_CUDA=ON -DGLIMMER_VOLTA_TEST=ON \
       -DCMAKE_CUDA_ARCHITECTURES="$CUDA_ARCHS" && \
     cmake --build /build --target strata-glimmer -j"$(nproc)"
-RUN python3 -m venv /opt/strata/venv && /opt/strata/venv/bin/pip install --no-cache-dir -r terminal/requirements.txt
+# Strata's own pins, with hashes (lock.sh).
+COPY requirements.txt /tmp/requirements.txt
+RUN python3 -m venv /opt/strata/venv && \
+    /opt/strata/venv/bin/pip install --no-cache-dir --require-hashes --no-deps -r /tmp/requirements.txt
 RUN mkdir -p /opt/strata/licenses && cp -r notices LICENSE /opt/strata/licenses/ && \
     cp /patches/LICENSE.strata-v100 /opt/strata/licenses/ && \
     cp -r terminal /opt/strata/terminal && install -m 755 /build/strata-glimmer /opt/strata/strata-glimmer

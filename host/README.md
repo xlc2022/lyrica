@@ -498,6 +498,9 @@ capability 7.0. The reasons, sources and open tests are in
 - **Context length.** Left blank: up to 200K with **KV cache** F16, or 256K
   with Q4_1. Q8_0 is slow on these cards. The host refuses a context that
   the card cannot hold.
+- **With other GPUs.** While Strata is installed, it takes these files even when
+  you exclude the V100-class card. The load is then refused. To run them with
+  llama.cpp on a different card, uninstall Strata.
 - **One request at a time.** Others wait. The model fills its card: the host
   unloads the other models on it first. Pinned models stay, so a pinned
   embedding model shortens the automatic context.
