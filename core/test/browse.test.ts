@@ -54,7 +54,7 @@ describe("the browse tool's browser", () => {
           setTimeout(() => res.end("!"), (5 - n) * 250);
           return;
         }
-        if (url.pathname === "/manual") return res.end(`<form action="/login" method="post" target="_blank"><input name="q" style="position:fixed;left:0;top:0;width:100px;height:40px"><input type="password" name="password"><button>Enter</button></form>`);
+        if (url.pathname === "/manual") return res.end(`<form action="/login" method="post" target="${url.searchParams.get("target") ?? "_blank"}"><input name="q" style="position:fixed;left:0;top:0;width:100px;height:40px"><input type="password" name="password"><button>Enter</button></form>`);
         if (url.pathname === "/thin") return res.end(`<main></main><script>document.querySelector("main").textContent = "Rendered for " + (document.cookie || "a visitor")</script>`);
         if (url.pathname === "/files") return res.end(`<title>Files</title><p><a href="/report">The report</a></p>`);
         if (url.pathname === "/upload") return res.end(`<title>Upload</title><form method="post" action="/ask" enctype="multipart/form-data"><label>Your file <input type="file" name="doc"></label><button>Upload it</button></form>`);
@@ -108,9 +108,9 @@ describe("the browse tool's browser", () => {
     expect((await b.act("4", { action: "screenshot" })).image).toBeTruthy();
   }, 60_000);
 
-  it("hands the live page to one user, gates a form, then returns the same signed-in tab", async () => {
-    const b = browser("manual");
-    await b.act("open", { action: "open", url: site + "/manual" });
+  it.each(["_blank", "checkout"])("hands the live page to one user, gates a form for %s, then returns the same signed-in tab", async (target) => {
+    const b = browser(`manual${target}`);
+    await b.act("open", { action: "open", url: `${site}/manual?target=${target}` });
     await b.handover(async (origin, view) => {
       expect(origin).toBe(site);
       expect((await b.act("agent", { action: "read" })).fail).toBeTruthy();
@@ -388,6 +388,28 @@ it("stays open while a download is going, then keeps the file and says so at the
   expect(looks).toBe(3);
   expect(saved).toEqual(["f1"]);
   expect((await b.act("2", { action: "read" })).downloads).toEqual([{ name: "big.iso", bytes: 9, path: "downloads/big.iso" }]);
+  await b.close();
+});
+
+it("keeps the download a stopped call's answer tells of, and says so at the next action", async () => {
+  let answer = () => {};
+  const b = new Browser(async () => {
+    const stdin = new PassThrough(), stdout = new PassThrough();
+    stdin.on("data", (line: Buffer) => {
+      const { id, op } = JSON.parse(String(line)) as { id: number; op: string };
+      const say = () => stdout.write(`${JSON.stringify({ id, text: "page", ...(op === "click" ? { downloads: [{ name: "a.pdf", bytes: 3, file: "f1" }] } : {}) })}\n`);
+      if (op === "click") answer = say; else say();
+    });
+    setImmediate(() => stdout.write('{"ready":true}\n'));
+    return { stdin, stdout, kill: () => true, on: (_event, listener) => stdin.on("end", listener) };
+  }, undefined, undefined, async (_file, name) => { await new Promise((r) => setTimeout(r, 30)); return `downloads/${name}`; });
+  await b.act("1", { action: "open", url: "https://example.com" });
+  const stop = new AbortController();
+  const click = b.act("2", { action: "click", ref: 1 }, stop.signal);
+  setTimeout(() => stop.abort(), 10);
+  await expect(click).rejects.toThrow("aborted");
+  answer();
+  expect((await b.act("3", { action: "read" })).downloads).toEqual([{ name: "a.pdf", bytes: 3, path: "downloads/a.pdf" }]);
   await b.close();
 });
 

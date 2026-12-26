@@ -178,12 +178,12 @@ function collect(d: Lyricad, user: User, show: Api.Display): Api.Notification[] 
         title: projectTitle ? `A new skill for ${projectTitle}: ${sk.name}` : `A new skill: ${sk.name}`, detail: sk.description.slice(0, DETAIL),
         scope: sk.pool, decision: true, section: "settings/skills", ...(sk.thread ? { thread: { pool: sk.pool, id: sk.thread } } : {}), at: sk.at,
         actions: sk.project ? [
-          { label: "Save project skill", method: "POST", path: `${path}/approve`, body: { scope: "project" } },
-          { label: "Save universal skill", method: "POST", path: `${path}/approve`, body: { scope: "universal" } },
-          { label: "Decline", method: "POST", path: `${path}/decline`, danger: true },
+          { label: "Save project skill", method: "POST", path: `${path}/approve`, body: { scope: "project", call: sk.call } },
+          { label: "Save universal skill", method: "POST", path: `${path}/approve`, body: { scope: "universal", call: sk.call } },
+          { label: "Decline", method: "POST", path: `${path}/decline`, body: { call: sk.call }, danger: true },
         ] : [
-          { label: "Approve", method: "POST", path: `${path}/approve` },
-          { label: "Decline", method: "POST", path: `${path}/decline`, danger: true },
+          { label: "Approve", method: "POST", path: `${path}/approve`, body: { call: sk.call } },
+          { label: "Decline", method: "POST", path: `${path}/decline`, body: { call: sk.call }, danger: true },
         ],
       });
     }

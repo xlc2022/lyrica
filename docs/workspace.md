@@ -2142,7 +2142,8 @@ The **Web search** switch enables two tools (`extension/src/web.ts`,
   at once is cancelled.
   An action waits up to 45 seconds for a download it started; one still
   going is answered with its size so far, goes on, and is answered again
-  after a later action. Playwright deletes its own downloads on close.
+  after a later action. One that ended while its call was stopped is kept
+  too, and answered at the next action. Playwright deletes its own downloads on close.
   The driver monitors each file in `incoming/` by its artifact path,
   checks the final size, and moves it to `downloads/` in the profile
   before close. Then `lyricad` moves it (renamed, never copied, so a large file never takes its room
@@ -2534,8 +2535,12 @@ lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
   leaves that pass in place while it looks the name up. The check
   resolves DNS separately from the connection, so DNS rebinding isn't
   prevented, as for private Git accounts. A local server has no host:
-  its facts line says "this machine", and either pool takes it. Each use
-  records Online, Token rejected (401 or 403) or Unreachable.
+  its facts line says "this machine", and either pool takes it. Each
+  answer to a connection, tool list or tool call records Online, and each
+  failure Token rejected (401, or 403 to anything but a tool call) or
+  Unreachable. A tool call that is stopped, or that the server itself refuses
+  (403, 500 and the like, but not 502 to 504), changes nothing; and a private server
+  held back as off network stays so.
 - **A thread's servers** are granted like repositories: the MCP servers
   row in the thread drawer and in Project settings → Access, so a
   project's threads get the project chat's servers or fewer. A private or
@@ -2556,7 +2561,8 @@ lookups (`services.lyrica.mcpNixos`, docs/guides/nixos-mcp.md).
   `${VAR}` or `!command` expansion), refuses redirects, drops servers'
   log notifications, and turns each result into text and pictures in memory
   (`keepResult`): the text cut to 16 KB, a resource link as a line, an SVG
-  as its source, a picture only if it is PNG, JPEG, GIF or WebP by its
+  as its source, a file sent as bytes whose type is text (text, JSON, XML,
+  YAML…) as that text when it is UTF-8, a picture only if it is PNG, JPEG, GIF or WebP by its
   bytes, and any other binary data as a line naming it. So nothing reaches
   disk, and no picture a provider refuses stays in the thread. An
   `anyOf`, `oneOf` or `allOf` at the root of a tool's input schema, which
@@ -3221,7 +3227,9 @@ script, PNG decoder or bundler:
   at the end of the body, since only a script with a `src` waits, or, after a
   module script, as a module that adds it, so it keeps its turn), module scripts
   are bundled with their imports by esbuild (minified), stylesheets with
-  their `@import`s and `url()`s, and images (`srcset` too) and media as data URLs.
+  their `@import`s and `url()`s (a link's `media` kept; an alternate
+  stylesheet stays a link, for the check to name), and images (`srcset`
+  too), media and the files `url()` names in `style` attributes as data URLs.
   Comments stay as they are. Bare
   names resolve through the page's import map, then the offline libraries.
   Every file is read through the sandbox's `read`, so a page can't pull in
@@ -3230,7 +3238,8 @@ script, PNG decoder or bundler:
   can be undone with its turn.
 - `check` lists what a page would still load: http(s) addresses in `src`,
   `srcset`, `href` (not links), `url()`, `@import` and imports; network calls such as
-  `fetch` and `WebSocket`; and local files one file can't carry. `bundle`
+  `fetch` and `WebSocket`; and local files one file can't carry, those its
+  styles name included. `bundle`
   ends with the same check.
 
 - `publish` keeps a self-contained `.html`, `.svg` or `.md` file, or a

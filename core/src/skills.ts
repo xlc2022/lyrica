@@ -66,6 +66,11 @@ export function checkSkill(input: unknown): SkillDraft {
 
 interface Row { name: string; state: SkillState; project: string; description: string; body: string; author: SkillAuthor; thread: string | null; call: string | null; at: string }
 
+/** The draft the person answered isn't the one that waits now. */
+export class DraftReplaced extends Error {
+  constructor() { super("The draft changed after it was shown. Nothing was saved or declined."); this.name = "DraftReplaced"; }
+}
+
 /** One pool's skills, on that pool's database: a thread view's `own` or `reads`, or the owner view's. */
 export class SkillLibrary {
   constructor(private readonly db: Db, readonly pool: Pool, private readonly now: () => Date = () => new Date()) {}
@@ -157,11 +162,13 @@ export class SkillLibrary {
   /**
    * Approves the agent's waiting draft: `project` saves it for the project its thread was in, `universal` for every
    * thread. It replaces the active skill of the same name and scope. A draft from a project thread needs a scope.
+   * `call`: the save_skill call of the draft the person read, so a revision that came since isn't approved unread.
    */
-  approve(name: string, scope?: SkillScope): Skill {
+  approve(name: string, scope?: SkillScope, call?: string): Skill {
     return this.db.transaction(() => {
       const waiting = this.db.prepare("SELECT * FROM skills WHERE name = ? AND state = 'waiting'").get(name) as Row | undefined;
       if (!waiting) throw new Error("No skill of that name is waiting.");
+      if (call !== undefined && waiting.call !== call) throw new DraftReplaced();
       let target = "";
       if (waiting.project) {
         if (scope !== "project" && scope !== "universal") throw new Error("Choose a project skill or a universal skill.");
@@ -180,10 +187,12 @@ export class SkillLibrary {
     })();
   }
 
-  /** Declines the agent's waiting draft; the active skill of that name and scope, if any, stays. */
-  decline(name: string): void {
+  /** Declines the agent's waiting draft (`call` as approve takes it); the active skill of that name and scope, if any, stays. */
+  decline(name: string, call?: string): void {
     this.db.transaction(() => {
-      if (!this.db.prepare("SELECT 1 FROM skills WHERE name = ? AND state = 'waiting'").get(name)) throw new Error("No skill of that name is waiting.");
+      const waiting = this.db.prepare("SELECT call FROM skills WHERE name = ? AND state = 'waiting'").get(name) as { call: string | null } | undefined;
+      if (!waiting) throw new Error("No skill of that name is waiting.");
+      if (call !== undefined && waiting.call !== call) throw new DraftReplaced();
       this.db.prepare("DELETE FROM skills WHERE name = ? AND state = 'declined'").run(name);
       this.db.prepare("UPDATE skills SET state = 'declined' WHERE name = ? AND state = 'waiting'").run(name);
     })();

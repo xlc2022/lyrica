@@ -91,6 +91,8 @@ export interface LyricadOptions {
     addressCheckMs?: number;
     /** How often the server's tailnet certificate is read again for Caddy (tests). */
     renewMs?: number;
+    /** How soon it asks again after that certificate didn't come (tests). */
+    retryMs?: number;
     /** An extra CA trusted when checking that certificate (tests). */
     trustCa?: string;
     /** Direct's port on this machine's addresses (default 7340, lyricad's own). */
@@ -602,7 +604,7 @@ export class Lyricad implements Drainable {
       self: () => keyring.self(), tailnet: this.tailnet, servePort: this.servePort, directPort: w.directPort,
       caddy: { socket: w.caddySocket ?? "/run/lyrica-caddy/admin.sock", tlsLog: w.tlsLog ?? "/run/lyrica-caddy/tls.log" },
       httpsPort: w.httpsPort ?? 443, upstream: this.port, reserved: [this.port, this.servePort], addresses: w.addresses, resolve: w.resolve,
-      external: this.external, frontFile: this.frontFile, certWaitMs: w.certWaitMs, fetchState: w.fetchState, renewMs: w.renewMs, trustCa: w.trustCa, log: this.log,
+      external: this.external, frontFile: this.frontFile, certWaitMs: w.certWaitMs, fetchState: w.fetchState, renewMs: w.renewMs, retryMs: w.retryMs, trustCa: w.trustCa, log: this.log,
     });
     ({ front: this.frontSaved, names: this.frontNamesSaved } = web.rememberFront());
     // A pending wake for background jobs that ended, by `user/pool/thread`: those ending close together wake it once.

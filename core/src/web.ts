@@ -520,10 +520,17 @@ export async function fetchedPage(url: string, r: { code: number | null; stdout:
 /** The most of a page's HTML that is read, and the most Markdown it may become. */
 const HTML_CHARS = 3_000_000;
 
-/** Bytes as text, in the charset the content type or the page's meta tag names; UTF-8 otherwise. */
+/**
+ * Bytes as text: in the charset a byte order mark shows, else the one the
+ * content type, an XML declaration or the page's meta tag names; UTF-8
+ * otherwise.
+ */
 function decode(body: Buffer, contentType: string): string {
-  const label = /charset=["']?([\w.:-]+)/i.exec(contentType)?.[1]
-    ?? /<meta[^>]+charset=["']?([\w.:-]+)/i.exec(body.subarray(0, 4096).toString("latin1"))?.[1];
+  const head = body.subarray(0, 4096).toString("latin1");
+  const mark = head.startsWith("\xef\xbb\xbf") ? "utf-8" : head.startsWith("\xff\xfe") ? "utf-16le" : head.startsWith("\xfe\xff") ? "utf-16be" : undefined;
+  // Named in text that reads as ASCII, so UTF-16 can't be true: browsers take it as UTF-8.
+  const inside = (/^\s*<\?xml\s[^>]*?\bencoding\s*=\s*["']([\w.:-]+)/i.exec(head) ?? /<meta[^>]+charset=["']?([\w.:-]+)/i.exec(head))?.[1]?.replace(/^utf-16.*/i, "utf-8");
+  const label = mark ?? /charset=["']?([\w.:-]+)/i.exec(contentType)?.[1] ?? inside;
   try {
     return new TextDecoder(label ?? "utf-8").decode(body);
   } catch {

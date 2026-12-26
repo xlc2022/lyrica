@@ -86,6 +86,16 @@ describe("the offline copy of Wikipedia", () => {
     expect(await kiwixStatus(null, f)).toEqual({ kiwixState: "unset", books: [] });
   });
 
+  it("says why a search found nothing when a book didn't answer, and keeps the hits of the ones that did", async () => {
+    const { f } = serve({ hits: { "wiktionary_en_all_maxi_2026-05": [["lute", "/content/wiktionary_en_all_maxi_2026-05/lute", "lute A plucked string instrument...."]] } });
+    const ill = (async (url: string) => (url.includes(`books.name=${BOOK}`) ? new Response("no", { status: 500 }) : f(url))) as unknown as typeof fetch;
+    expect((await kiwixSearch(A, "lute", 5, undefined, ill)).map((h) => h.title)).toEqual(["lute"]);
+    const none = serve().f;
+    expect(await kiwixSearch(A, "lute", 5, undefined, none)).toEqual([]);
+    const worse = (async (url: string) => (url.includes(`books.name=${BOOK}`) ? new Response("no", { status: 500 }) : none(url))) as unknown as typeof fetch;
+    await expect(kiwixSearch(A, "lute", 5, undefined, worse)).rejects.toThrow("kiwix-serve answered 500 to a search of Wikipedia.");
+  });
+
   it("searches every book on its own and merges the hits in turn, as wikipedia.org links where it can, each once", async () => {
     const { f, urls } = serve({ hits: {
       [BOOK]: [["Lute", `/content/${BOOK}/A/Lute`, "Lute A lute is any plucked string instrument with a neck...."], ["Oud", `/content/${BOOK}/A/Oud`, "Oud The oud is a short-neck lute-type instrument...."]],

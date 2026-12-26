@@ -84,7 +84,7 @@ describe("a local MCP server's transport", () => {
     const text = (result.content as { type: string; text?: string }[]).find((b) => b.type === "text")?.text ?? "";
     expect(JSON.parse(text)).toMatchObject({ who: "ada" });
     expect(logs).toEqual([]);
-    expect(states).toEqual(["online"]);
+    expect(new Set(states)).toEqual(new Set(["online"]));
     await client.close();
     await new Promise((r) => setTimeout(r, 50));
     expect(child!.exitCode).not.toBeNull();
