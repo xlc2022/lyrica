@@ -49,6 +49,16 @@
       },
       "_if": "image"
     },
+    "size": {
+      "class_type": "GetImageSize",
+      "inputs": {
+        "image": [
+          "fit",
+          0
+        ]
+      },
+      "_if": "image"
+    },
     "ref1": {
       "class_type": "LoadImage",
       "inputs": {
@@ -76,8 +86,14 @@
         "clip": "$clip",
         "vae": "$vae",
         "prompt": "$prompt",
-        "width": 0,
-        "height": 0,
+        "width": [
+          "size",
+          0
+        ],
+        "height": [
+          "size",
+          1
+        ],
         "images.image_1": [
           "fit",
           0

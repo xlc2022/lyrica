@@ -1424,7 +1424,8 @@ Used by Lyrica Local (`GET /host/v1/recipes?state=confirmed`).
   `motion` (an image's subject moved as a driving clip's person moves) and
   `edit_video` (a clip changed as the prompt says, keeping its motion).
   A video recipe whose template has a continuation (MiniMax H3) also
-  lists `extend`: it adds to a clip, and chains clips past `maxSeconds`.
+  lists `extend`: it adds to a clip, and chains clips past `maxSeconds`
+  (a custom workflow with edits doesn't).
   An upscale recipe whose template has a clip workflow
   (`workflows/<template>-clip.json`, SeedVR2's) also lists `upscale_video`
   ("Making videos", `POST /host/v1/videos/upscale`).
@@ -1651,7 +1652,10 @@ body may be up to 2 MB. Not on a host using stable-diffusion.cpp.
   layout? }` → as above: a copy of that recipe's template (create, edit,
   video or animate), with the edits given, and a copy of the recipe on it
   (the app's Save as new workflow). A copy may keep its built-in's own
-  blanks and nodes.
+  blanks and nodes. A copy of a template with a continuation (MiniMax H3)
+  chains and extends clips only while its nodes are the built-in's: the
+  continuation holds none of its edits, so an edited copy makes one clip of
+  at most `maxSeconds` and doesn't list `extend`.
 - A recipe's workflow, for the app's Edit workflow:
   - `GET /host/v1/recipes/<id>/workflow` → for a recipe on a custom
     workflow its `WorkflowInfo` in full (as `GET /host/v1/workflows/<name>`)
