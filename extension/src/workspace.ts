@@ -112,7 +112,7 @@ export interface ThreadTools {
   keepOutput?(o: { call: string; place: string; command: string; cwd: string }): {
     id: string; signal?: AbortSignal; push(data: Buffer): void; end(r: { state: "exited" | "failed" | "timed out" | "stopped"; exitCode?: number | null; reason?: string }): { bytes: number; dropped: number };
   };
-  stopJob?(id: string): boolean;
+  stopJob?(id: string): Promise<{ stopped: boolean; left?: string }>;
   /** Every token the thread has used so far, as its Tokens popover counts them: each sandbox command gets it as LYRICA_TOKENS_USED. */
   tokensUsed?(): number;
 }
@@ -538,7 +538,10 @@ export function createWorkspaceExtension(tools: ThreadTools): ExtensionFactory {
             return text(all.length ? all.map((j) => jobLine(j)).join("\n") : "No background commands in this conversation.");
           }
           if (!p.id) throw new Error(`${p.action} needs the job's id`);
-          if (p.action === "stop") return text(stopJob(p.id) ? `Stopped ${p.id}.` : `${p.id} had already ended.`);
+          if (p.action === "stop") {
+            const { stopped, left } = await stopJob(p.id);
+            return text(stopped ? `Stopped ${p.id}.${left ? ` ${left}` : ""}` : `${p.id} had already ended.`);
+          }
           const { job, output } = jobOutput(p.id);
           if (!output.trim()) return text(`${jobLine(job)}\nNo output${job.state === "running" ? " yet" : ""}.`);
           const lines = Math.min(Math.max(1, Math.floor(p.lines ?? OUTPUT_LIMITS.pageLines)), OUTPUT_LIMITS.maxPageLines);

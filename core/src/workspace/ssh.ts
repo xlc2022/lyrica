@@ -4,7 +4,7 @@ import ssh2 from "ssh2";
 import { cleanOutput, maskKeys, onFloor } from "./machines.ts";
 import { capOutput, noInput, sniffImage, type ExecutionTarget, type ToolOps } from "./ops.ts";
 import { cleanPath, within, type MachineConfig } from "./settings.ts";
-import { isMissing, isRefused, type SshSession, type SshTransport } from "./transport.ts";
+import { channelsFull, isMissing, isRefused, type SshSession, type SshTransport } from "./transport.ts";
 
 const quote = (s: string) => `'${s.replaceAll("'", `'\\''`)}'`;
 
@@ -28,6 +28,13 @@ export function publicKeyOf(privateKey: string): string {
   const key = Array.isArray(parsed) ? parsed[0]! : parsed;
   return [key.type, key.getPublicSSH().toString("base64"), key.comment].filter(Boolean).join(" ");
 }
+
+/** How a kill of a command's process group ended: all of it, part of it left (another account's, as sudo's are), or not sent (no connection). */
+type Ended = "gone" | "left" | "unsent";
+/** A command running on a machine, and what ends it there. */
+interface Run { session: SshSession; kill: string; ended?: Promise<Ended> }
+/** How long closing a connection waits for the commands on it to be ended. */
+const CLOSE_WAIT_MS = 5000;
 
 export interface SshTargetOptions {
   /** The SSH client: Workspace.sshTransport, a sandboxed helper per connection. */
@@ -55,8 +62,13 @@ export class SshTarget implements ExecutionTarget {
   private conn: Promise<SshSession> | undefined;
   /** Set by close(): a connection still in flight then reports nothing, so it can't overwrite a cleared state. */
   private closed = false;
+  private readonly runs = new Set<Run>();
+  /** Kills under way: closing the connection waits for them, or they would never arrive. */
+  private readonly ending = new Set<Promise<Ended>>();
+  /** Kills that couldn't be sent, for the next connection. */
+  private readonly unsent = new Set<string>();
 
-  constructor(private readonly cfg: MachineConfig, private readonly o: SshTargetOptions) {
+  constructor(private cfg: MachineConfig, private readonly o: SshTargetOptions) {
     this.name = `ssh:${cfg.name}`;
   }
 
@@ -70,10 +82,43 @@ export class SshTarget implements ExecutionTarget {
     this.conn = undefined;
   }
 
-  close(): void {
+  /** Its folder changed in Settings: from the next call on, over the same connection, so what runs there runs on. */
+  setRoot(root: string | null): void { this.cfg = { ...this.cfg, root }; }
+
+  /** Ends what still runs on the machine, then the connection. Waits for the kills CLOSE_WAIT_MS at most. */
+  async close(): Promise<void> {
     this.closed = true;
-    void this.conn?.then((c) => c.close(), () => {});
+    const conn = this.conn;
     this.conn = undefined;
+    for (const run of this.runs) void this.end(run);
+    if (this.ending.size) {
+      let timer: NodeJS.Timeout | undefined;
+      await Promise.race([Promise.all(this.ending), new Promise<void>((r) => { timer = setTimeout(r, CLOSE_WAIT_MS); })]);
+      clearTimeout(timer);
+    }
+    void conn?.then((c) => c.close(), () => {});
+  }
+
+  /** Ends a run's process group, once however often it is asked. */
+  private end(run: Run): Promise<Ended> { return (run.ended ??= this.kill(run.session, run.kill)); }
+
+  private kill(session: SshSession, command: string): Promise<Ended> {
+    const sent = (async (): Promise<Ended> => {
+      for (let tries = 0; ; tries++) {
+        let said = "";
+        try {
+          await session.exec(command, { onData: (d) => { said += d.toString(); }, timeout: 10 });
+          return said.includes(LEFT) ? "left" : "gone";
+        } catch (err) {
+          // Every channel of the connection is taken: the stopped command's own, or another kill's, is about to come free.
+          if (!channelsFull(err) || tries === 16) return "unsent";
+          await new Promise((r) => setTimeout(r, 250));
+        }
+      }
+    })();
+    this.ending.add(sent);
+    void sent.then(() => this.ending.delete(sent));
+    return sent;
   }
 
   private connect(): Promise<SshSession> {
@@ -92,6 +137,11 @@ export class SshTarget implements ExecutionTarget {
       });
       session.onClose(() => { if (this.conn === conn) this.conn = undefined; });
       this.report(() => this.o.connected?.());
+      // What the last connection left running, now that the machine answers again.
+      for (const kill of this.unsent) {
+        this.unsent.delete(kill);
+        void this.kill(session, kill).then((how) => { if (how === "unsent") this.unsent.add(kill); });
+      }
       return session;
     })().catch((err: Error) => { throw new Error(`ssh ${name}: ${err.message}`); });
     this.conn = conn;
@@ -231,16 +281,28 @@ export class SshTarget implements ExecutionTarget {
           const out = capOutput(onData);
           const clean = cleanOutput((d) => { out.push(d); onRaw?.(d); });
           const session = await this.session();
+          // Stopped while it was connecting: nothing is sent.
+          if (signal?.aborted) throw new Error("aborted");
           const group = groupRun(stdin ? command : noInput(command), stdin && handOff ? handOff.ready : undefined);
+          const run: Run = { session, kill: group.kill };
+          this.runs.add(run);
           try {
             // As `ssh host cmd` runs it, in the account's own environment; Debian's sshd leaves /usr/sbin and /sbin off a plain user's PATH, so they go on its end.
             const code = await session.exec(`export PATH="$PATH:/usr/sbin:/sbin" && cd ${quote(dir)} && ${group.run}`, { onData: (d) => clean.push(d), signal, timeout, ...(stdin ? { stdin, ...(handOff ? { after: [handOff.ready, handOff.prompt] } : {}) } : {}) });
+            if (run.ended) throw new Error(`ssh ${this.cfg.name}: the connection was closed, which stopped this command`);
             return { exitCode: code };
           } catch (err) {
+            // No free channel: it never started.
+            if (channelsFull(err)) throw err;
             // Stopped, timed out or cut off: SSH's KILL reaches only the shell, so what the command started goes by its process group.
-            await session.exec(group.kill, { onData: () => {}, timeout: 10 }).catch(() => {});
+            const how = await this.end(run);
+            if (how === "unsent" && !this.closed) this.unsent.add(run.kill);
+            const left = how === "left" ? `Part of this command runs as another user on ${this.cfg.name}, such as root through sudo, so it couldn't be stopped and is still running there.`
+              : how === "unsent" ? `The connection to ${this.cfg.name} was lost, so this command may still be running there.${this.closed ? "" : " The next connection stops it."}` : undefined;
+            if (left) { clean.push(Buffer.from(`\n[${left}]\n`)); Object.assign(err as Error, { left }); }
             throw err;
           } finally {
+            this.runs.delete(run);
             clean.end();
             out.end();
           }
@@ -250,13 +312,20 @@ export class SshTarget implements ExecutionTarget {
   }
 }
 
+/** What a kill prints when part of the group is still there. */
+const LEFT = "lyrica-left";
+
 /**
  * A command run in its own session, so stopping it ends everything it
  * started (docs/workspace.md, "Background commands"): `run` starts it with
- * setsid in the account's shell (sh where that is fish or csh), keeps its process group's id in a file
- * named for this run while it runs and passes its exit code on; `kill` ends
+ * setsid in the account's shell (sh where that is fish or csh), which first keeps its process group's id, and the
+ * machine's boot, in a file named for this run; the file goes when the command ends, and its exit code is passed on. `kill` ends
  * that group and removes the file. A machine with no setsid runs the
- * command as before, and `kill` finds no file.
+ * command as before, and `kill` does nothing.
+ *
+ * A kill can overtake the start, so it leaves a mark the start looks for after writing its file: whichever comes
+ * second sees the other. A file from before a reboot names a group that isn't this command's any more, so it is left alone.
+ * What runs as another user (sudo) can't be killed by the account: `kill` prints LEFT.
  *
  * With `ready` (a sudo password to come on the input, ops.ts handOff), the
  * command ends by exec-ing sudo, and the account's own shell closes its copy
@@ -264,18 +333,24 @@ export class SshTarget implements ExecutionTarget {
  * account holds the input the password is written to.
  */
 export function groupRun(command: string, ready?: string): { run: string; kill: string } {
-  const file = `"\${TMPDIR:-/tmp}/lyrica-run-${randomBytes(8).toString("hex")}"`;
+  const name = `\${TMPDIR:-/tmp}/lyrica-run-${randomBytes(8).toString("hex")}`;
+  const file = `"${name}"`, stop = `"${name}.stop"`;
+  const boot = "$(cat /proc/sys/kernel/random/boot_id 2>/dev/null)";
   const say = ready ? `printf '%s\\n' ${quote(ready)}` : "";
+  // The new session's first shell: setsid made it the group's leader, and it becomes the account's shell.
+  const start = quote(`echo "$$ ${boot}" > ${file}; [ ! -e ${stop} ] || exit 137; exec "$0" -c "$1"`);
   // Its input goes through descriptor 3: dash gives a background command /dev/null before it reads `<&0`. dash's kill
   // takes a group after `--` only with `-s`.
   // The account's own shell, unless it is one that can't read the agent's commands.
   const shell = 's="${SHELL:-/bin/sh}"; case "$s" in */fish|*/csh|*/tcsh) s=/bin/sh;; esac; ';
+  const pause = "sleep 0.1 2>/dev/null || sleep 1";
   return {
-    run: ready
-      ? `if command -v setsid >/dev/null 2>&1; then ${shell}exec 3<&0; setsid "$s" -c ${quote(command)} <&3 3<&- & p=$!; exec 0<&- 3<&-; ${say}; echo "$p" > ${file}; wait "$p"; r=$?; rm -f ${file}; exit "$r"; else ${say}; ${command}
-fi`
-      : `if command -v setsid >/dev/null 2>&1; then ${shell}exec 3<&0; setsid "$s" -c ${quote(command)} <&3 3<&- & p=$!; exec 3<&-; echo "$p" > ${file}; wait "$p"; r=$?; rm -f ${file}; exit "$r"; else ${command}
+    run: `if command -v setsid >/dev/null 2>&1; then ${shell}exec 3<&0; setsid /bin/sh -c ${start} "$s" ${quote(command)} <&3 3<&- & p=$!; exec ${ready ? "0<&- " : ""}3<&-; ${ready ? `${say}; ` : ""}wait "$p"; r=$?; rm -f ${file}; exit "$r"; else ${ready ? `${say}; ` : ""}${command}
 fi`,
-    kill: `f=${file}; if [ -f "$f" ]; then kill -s KILL -- "-$(cat "$f")" 2>/dev/null; rm -f "$f"; fi`,
+    // For up to 2 s, the file of a start still under way; then, for up to 1 s, the group gone.
+    kill: `command -v setsid >/dev/null 2>&1 || exit 0; LC_ALL=C; export LC_ALL; f=${file}; : > "$f.stop"; `
+      + `i=0; while [ ! -s "$f" ] && [ "$i" -lt 20 ]; do ${pause}; i=$((i+1)); done; `
+      + `if [ -s "$f" ]; then read -r g b < "$f"; i=0; while [ "$b" = "${boot}" ] && [ "$i" -lt 10 ]; do `
+      + `if e=$(kill -s KILL -- "-$g" 2>&1); then ${pause}; i=$((i+1)); else case "$e" in *"not permitted"*) echo ${LEFT};; esac; break; fi; done; fi; rm -f "$f" "$f.stop"`,
   };
 }

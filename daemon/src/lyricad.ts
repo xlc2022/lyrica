@@ -1353,7 +1353,7 @@ export class Lyricad implements Drainable {
       s.watcher.close();
       await step("sleep", async () => { for (const u of s.users.all()) await s.sleep.stop(u.id); });
       await step("threads", () => s.host.close());
-      await step("homes", async () => { await Promise.all(this.opening.values()); for (const id of this.mounted) await s.workspace.unmountHome(id).catch(() => {}); });
+      await step("homes", async () => { await Promise.all(this.opening.values()); await Promise.all([...this.mounted].map((id) => s.workspace.unmountHome(id).catch(() => {}))); });
       for (const u of s.users.all()) this.keyring.lockUser(u.id);
       s.web.close();
       // Only what is saved: a change still being checked when lyricad stops isn't kept.
