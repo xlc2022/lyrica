@@ -285,34 +285,33 @@ COMMIT=$(git -C "$SRC" rev-parse HEAD 2>/dev/null) || die "run it from a git che
 [ -z "$(git -C "$SRC" status --porcelain --untracked-files=no)" ] || die "the checkout has uncommitted changes: a release is exactly one commit"
 REL="$PREFIX/releases/$COMMIT"
 mkdir -p "$PREFIX/releases"
-if [ -f "$REL/RELEASE.json" ]; then
+# Whatever stops this script, what it was building goes, and lyricad runs again if it was stopped or drained here.
+WORK= BUILD= START_AGAIN=
+trap 'drop_folder "$WORK"; [ -z "$BUILD" ] || rm -rf -- "${BUILD:?}"; [ -z "$START_AGAIN" ] || start_again' EXIT
+trap 'exit 143' TERM INT HUP
+if [ "$(built_for "$REL")" = "$(node_abi)" ]; then
   say "Release ${COMMIT:0:12} is already built."
 else
   say "Building release ${COMMIT:0:12} (npm and the web UI, a few minutes)..."
-  WORK="$PREFIX/build/$COMMIT"
-  rm -rf "$WORK"; mkdir -p "$WORK/src" "$WORK/home"
+  # Its own folder: an update can be building beside it.
+  WORK="$PREFIX/build/install"
+  drop_folder "$WORK"; mkdir -p "$PREFIX/build"
+  room_for "$PREFIX/build" "$BUILD_BYTES"
+  mkdir -p "$WORK/src" "$WORK/home"
   git -C "$SRC" archive "$COMMIT" | tar -x -C "$WORK/src"
-  chown -R lyrica-build:lyrica-build "$WORK"
-  runuser -u lyrica-build -- env -i HOME="$WORK/home" PATH=/usr/local/bin:/usr/bin:/bin npm_config_cache="$WORK/home/.npm" \
-    sh -c 'cd "$1" && npm ci --no-audit --no-fund --loglevel=error && npm run build --silent && npm prune --omit=dev --no-audit --no-fund --loglevel=error' \
-    sh "$WORK/src" >"$WORK/build.log" 2>&1 || { tail -20 "$WORK/build.log" >&2; die "building the release failed"; }
+  npm_build "$WORK" || { tail -20 "$WORK/build.log" >&2; die "building the release failed"; }
   # As the updater does: the build's own code never runs as root, and a link it left at RELEASE.json is never written through.
   INFO=$(build_info "$WORK/src" node bin/lyrica)
   chown -R root:root "$WORK"
   chmod -R go-w "$WORK"
   rm -rf "$WORK/src/RELEASE.json"
-  jq --arg c "$COMMIT" --arg at "$(now)" --arg v "$(git -C "$SRC" describe --tags --match 'update/*' --always 2>/dev/null | sed 's|^update/||')" \
-    '{commit: $c, builtAt: $at, version: (if $v == "" then "dev" else $v end), schema, minReader}' <<<"$INFO" >"$WORK/src/RELEASE.json"
+  jq --arg c "$COMMIT" --arg at "$(now)" --arg v "$(git -C "$SRC" describe --tags --match 'update/*' --always 2>/dev/null | sed 's|^update/||')" --arg n "$(node_abi)" \
+    '{commit: $c, builtAt: $at, version: (if $v == "" then "dev" else $v end), node: $n, schema, minReader}' <<<"$INFO" >"$WORK/src/RELEASE.json"
   chmod -R a+rX,a-w "$WORK/src"
-  mv -T "$WORK/src" "$REL"
-  rm -rf "$WORK"
+  place_release "$WORK/src" "$REL"
+  drop_folder "$WORK"
 fi
 install -d -o lyrica -g lyrica -m 0700 "$STATE"
-
-# Whatever stops this script, lyricad runs again if it was stopped or drained here.
-BUILD= START_AGAIN=
-trap '[ -z "$BUILD" ] || rm -rf -- "${BUILD:?}"; [ -z "$START_AGAIN" ] || start_again' EXIT
-trap 'exit 143' TERM INT HUP
 
 # --- Go, for Caddy and wireproxy ---
 # The pinned toolchain from proxy.golang.org, checked against its sha256, fetched once per run when something needs building.
@@ -445,6 +444,8 @@ if [ "$(current_commit)" != "$COMMIT" ]; then
   add_release "$COMMIT" "$REL"
   switch_to "$COMMIT"
   raise_min_reader "$(cat "$REL/RELEASE.json")"
+else
+  add_release "$COMMIT" "$REL"  # built again for another Node.js
 fi
 prune_releases
 prune_snapshots

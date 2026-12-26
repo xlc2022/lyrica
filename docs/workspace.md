@@ -1290,7 +1290,7 @@ fixed actions, the token never shown to the agent.
   forgotten thread's go with its folder. The sweep also removes the
   installed packages and empties the lasting `/tmp` of threads whose work ended, empties a download cache
   that is too large, and collects Nix garbage when it is necessary
-  ([Dependencies](#dependencies), [Nix](#nix)). If one of these removals
+  ([Dependencies](#dependencies), [Nix](#nix)). If a removal
   fails, the sweep logs the reason and counts the failure. The next sweep
   tries again. It logs counts and reasons only, never a path or a name. Folders are
   removed on a worker thread, without holding up `lyricad`

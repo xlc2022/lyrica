@@ -1,6 +1,6 @@
 // What several thread routes share: a thread's summary and settings as the list shows them, its context, pins, reactions and deleting it.
 
-import { type ThreadLoras, DEFAULT_THINKING } from "@lyrica/core";
+import { type ThreadLoras, DEFAULT_THINKING, NotRemoved } from "@lyrica/core";
 import {
   describe, isEmoji, CloudModelForbidden, NoModel, projectSlug, type ModelRef, type Pool, type PoolStore, type Thread,
   type ThreadPref, type User, searxngAddress, kiwixAddress, modelName,
@@ -314,7 +314,7 @@ export async function deleteThread(d: Lyricad, user: User, pool: Pool, threadId:
     for (const id of kept) { s().workspace.settings(user.id).separate(id, pool); s().host.reload(user.id, pool, id); }
     step("files");
     // The thread is gone by now: a folder that can't go yet (the home locked meanwhile) is the nightly sweep's.
-    try { await forgetThreadFiles(s(), user.id, pool, doomed); } catch (err) { d.log(`a forgotten thread's files are left to the sweep: ${(err as Error).name}`); }
+    try { await forgetThreadFiles(s(), user.id, pool, doomed); } catch (err) { d.log(`a forgotten thread's files are left to the sweep: ${err instanceof NotRemoved ? err.message : (err as Error).name}`); }
   } finally {
     for (const id of doomed) busy.delete(id);
     if (!busy.size) deleting.delete(progress);
