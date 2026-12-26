@@ -23,6 +23,7 @@ import { ModelBadge, SettingsDrawer } from "./Settings.tsx";
 import { shortModel } from "./ModelLabel.tsx";
 import { Crumbs, Main, PanelButtons, usePanel, useWide, type ShellContext } from "./Shell.tsx";
 import { ThreadMenu, type MenuAt } from "./ThreadMenu.tsx";
+import { useRunningCommands } from "./RunningCommands.tsx";
 import { ErrorText, InlineRename, useAction, useDismiss, useInView, useLoad, usePhone, wakeTime } from "./ui.tsx";
 import { stopReading } from "./Voice.tsx";
 import { Tombstone } from "./Tombstone.tsx";
@@ -231,16 +232,17 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
   }, [base, settle]);
   // The mode and switches beside the message box: shown at once, so Shift+Tab pressed again cycles on from here.
   // Changes go to the server one at a time, so the last one pressed is the one saved; only its answer is shown.
+  const [ask, askDialog] = useRunningCommands(threadId);
   const changeSettings = useCallback((change: ThreadSettingsChange) => {
     setSendError("");
     const n = ++latest.current;
     inFlight.current++;
     if (settings.data && change.internet === undefined) settings.set({ ...settings.data, ...(change as Partial<ThreadSettings>) });
-    queue.current = queue.current.then(() => patch<ThreadSettings>(`${base}/settings`, change)).finally(() => inFlight.current--).then(
-      (s) => { if (n === latest.current) settings.set(s); },
-      (e: Error) => { setSendError(e.message); settings.reload(); },
-    );
-  }, [base, settings.data, settings.set, settings.reload]);
+    queue.current = queue.current.then(() => ask(async (running) => {
+      const s = await patch<ThreadSettings>(`${base}/settings`, { ...change, running });
+      if (n === latest.current) settings.set(s);
+    })).finally(() => inFlight.current--).catch((e: Error) => { setSendError(e.message); settings.reload(); });
+  }, [base, ask, settings.data, settings.set, settings.reload]);
   // Stop drops queued follow-ups, so their text goes back into the composer.
   const stop = () => {
     const waiting = t.live.queued.map((q) => q.text).join("\n\n");
@@ -445,6 +447,7 @@ export function Thread({ ctx, pool, threadId, threads, drawerAtStart, dropDrawer
         )}
       </div>
       {!t.connected && <p className="offline" role="status">Reconnecting…</p>}
+      {askDialog}
       {removal && (
         <RemovalConfirm plan={removal.plan} onCancel={() => setRemoval(undefined)}
           onConfirm={(skip) => { setRemoval(undefined); removal.go(skip); }} />

@@ -2135,7 +2135,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     call is approved like any `bash`, then `startJob(command, machine?,
     timeoutS?, { name?, call? })` returns a `JobInfo` (with the job's `cwd`
     and `name`) at once (docs/workspace.md, Background commands). With
-    `keepOutput({ call, place, command, cwd })` → `{ id, push(data), end({
+    `keepOutput({ call, place, command, cwd })` → `{ id, signal, push(data), end({
     state, exitCode?, reason? }) }` each `bash` call keeps its whole output
     (the target's `onRaw`), and `jobs output` takes its id (`c<n>`) or a
     job's, with `from`, `lines` or `pattern` (`outputPage`; docs/workspace.md,
@@ -2834,6 +2834,11 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(): stri
     is refused), the user's own command rules (Settings → Permissions); `ThreadSettings` and `ThreadSettingsChange` gain
     `webSearch` and `images`, and their mode and switches are the effective
     ones, and so are its `grants` and `machines`;
+  - a change by `PATCH …/settings` or `PATCH /api/u/:userId/network/:pool`
+    that takes network access from sandbox commands running now is `409` with
+    `{ running: CommandsRunning }` (`access`: what they keep; `commands`: each
+    with its thread and title), and nothing is changed, until it is sent with
+    `running: "stop"` (ends them) or `"keep"`;
   - models (paths under `/api/u/:userId/`):
     - **Endpoints:** `GET`/`POST endpoints`; `PATCH`/`DELETE endpoints/:id`
       (`DELETE` → `RemovedEndpoint`, `stillPaired` when a removed host couldn't unpair this server);

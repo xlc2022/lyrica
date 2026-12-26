@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { networkInterfaces } from "node:os";
+import type { Network, NetworkAccess } from "../types/index.ts";
 
 // How a sandbox with network access is wired. pasta gives it a network
 // namespace of its own, with its own address, and nftables rules loaded into
@@ -13,6 +14,29 @@ import { networkInterfaces } from "node:os";
 export const SANDBOX_ADDRESS = "10.255.255.2";
 /** pasta's side: the default route, and with internet on, the DNS forwarder. */
 export const SANDBOX_GATEWAY = "10.255.255.1";
+
+/** Every kind of access, in the order it is named. */
+export const NETWORK_ACCESS: readonly NetworkAccess[] = ["internet", "uploads", "mullvad", "services", "hosts"];
+
+/** What both networks reach. */
+export function sharedNetwork(a: Network, b: Network): Network {
+  return {
+    internet: a.internet && b.internet, services: a.services && b.services, hosts: a.hosts.filter((h) => b.hosts.includes(h)),
+    uploads: a.uploads !== false && b.uploads !== false, mullvad: !!a.mullvad || !!b.mullvad,
+  };
+}
+
+/** What `had` reaches that `now` doesn't. Uploads and Mullvad count only while both have internet: they say how it is reached. */
+export function lostAccess(had: Network, now: Network): NetworkAccess[] {
+  const online = had.internet && now.internet;
+  return [
+    ...(had.internet && !now.internet ? ["internet" as const] : []),
+    ...(online && had.uploads !== false && now.uploads === false ? ["uploads" as const] : []),
+    ...(online && !had.mullvad && now.mullvad ? ["mullvad" as const] : []),
+    ...(had.services && !now.services ? ["services" as const] : []),
+    ...(had.hosts.some((h) => !now.hosts.includes(h)) ? ["hosts" as const] : []),
+  ];
+}
 
 export interface HostEntry {
   /** The entry as stored: host, or host:port, with IPv6 in brackets. */

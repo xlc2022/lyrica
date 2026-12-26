@@ -51,7 +51,7 @@ const JOB_WAKE = "A background command ended: its notice is above (and any other
 /** What an idle thread is woken with when a clip the agent started is made, or fails. */
 const CLIP_WAKE = "A clip you started in the background is done: its notice is above, and the chat shows the clip. Tell them it's ready, or why it failed.";
 import {
-  checkOrigin, fromLoopback, HttpError, listenSocket, makeRequest, match, plainAddress, readBody, secureServer, SECURITY_HEADERS, sendJson, serveStatic, statusOf, Updating, wrongDoor,
+  checkOrigin, CommandsRunning, fromLoopback, HttpError, listenSocket, makeRequest, match, plainAddress, readBody, secureServer, SECURITY_HEADERS, sendJson, serveStatic, statusOf, Updating, wrongDoor,
   type Listener, type Request, type Route, type TrustForwarded,
 } from "./http.ts";
 import { TailnetControl } from "./tailnet.ts";
@@ -1435,9 +1435,10 @@ export class Lyricad implements Drainable {
       // Offline says which models were tried, so the interface can show it the same way for chat, images and speech.
       const offline = err instanceof Offline ? { code: err.code, task: err.task, tried: err.tried } : {};
       const updating = err instanceof Updating ? { updating: true } : {};
+      const running = err instanceof CommandsRunning ? { running: err.running } : {};
       // A model host's refusal keeps its code: need_repo opens the Repository field, above_recommended asks Save anyway.
       const refused = err instanceof HostRefused && HOST_CODES.includes(err.code) ? { code: err.code } : {};
-      if (!res.headersSent) sendJson(res, status, { error: message, ...refused, ...offline, ...updating }, err instanceof HttpError ? err.headers : {});
+      if (!res.headersSent) sendJson(res, status, { error: message, ...refused, ...offline, ...updating, ...running }, err instanceof HttpError ? err.headers : {});
       else res.end();
     }
   }

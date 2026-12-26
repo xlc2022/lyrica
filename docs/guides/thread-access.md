@@ -48,6 +48,11 @@ initial settings depend on the thread type.
 An administrator can also change a default in the terminal, for example
 `lyrica admin net set --user ada --pool general uploads off`.
 
+When you turn off an access that a running command uses, a dialog names
+the command. Choose **Stop** to end it, **Keep running** to let it finish
+with the access that it has, or **Cancel** to leave the setting as it was.
+A change in the terminal does not stop running commands.
+
 To remove an override, choose **Restore defaults** at the top of the
 thread settings and select the setting. For command approval modes and
 **Allow bypass**, use **Settings → Permissions**.

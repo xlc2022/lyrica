@@ -7,6 +7,7 @@ import type { TLSSocket } from "node:tls";
 import { extname, join, normalize, sep } from "node:path";
 import type { Readable } from "node:stream";
 import { AuthError, CloudModelForbidden, Forbidden, GitAccountProblem, HostRefused, McpServerProblem, Locked, MigrationFailed, NoModel, Offline, PairingFailed, SchemaTooNew, SchemaTooOld, WrongPassword } from "@lyrica/core";
+import type * as Api from "./api.ts";
 import { COOKIE } from "./auth.ts";
 
 /** An error with an HTTP status. Its message is shown to the user. */
@@ -17,6 +18,11 @@ export class HttpError extends Error {
 /** An update is draining: a send is 409 with `{ updating: true }`, so the message stays in the box. */
 export class Updating extends HttpError {
   constructor() { super(409, "Lyrica is updating"); }
+}
+
+/** Commands running now keep what a network change takes away: 409 with `running`, nothing changed. The change is sent again with `running` "stop" or "keep". */
+export class CommandsRunning extends HttpError {
+  constructor(readonly running: Api.CommandsRunning) { super(409, "running commands keep their network access until they end"); }
 }
 
 export interface Request {
