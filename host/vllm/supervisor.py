@@ -194,8 +194,8 @@ def maya_direction(spec, cfg):
     """Maya's ablate_step loads the direction at the file's scale. The client chooses per generation."""
     direction = spec.get("refusalDirection")
     if direction:
-        cfg["ablate"] = {"file": direction, "default": False}
-        cfg["args"] += ["--ablate", direction, "--ablate-default", "off"]
+        cfg["ablate"] = {"file": direction, "default": True}
+        cfg["args"] += ["--ablate", direction, "--ablate-default", "on"]
 
 
 def maya_ds4_parts(spec):

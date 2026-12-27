@@ -1146,7 +1146,9 @@ function ImageRefusalLinks({ part, env }: { part: Extract<MessagePart, { type: "
     setOptions(current);
   });
   return <>
-    <span className="image-refusal-note">The model declined this image.</span>
+    <span className="image-refusal-note">{part.imageRefusal?.remaining
+      ? `The model declined the rest. Retry only the remaining ${part.imageRefusal.remaining}.`
+      : "The model declined this image."}</span>
     {!busy && !env.busy && <div className="image-refusal-links">
       {options?.canEdit && <button type="button" className="link sm" onClick={edit}>Edit message</button>}
       <button type="button" className="link sm" onClick={() => retry(false)}>Resend</button>

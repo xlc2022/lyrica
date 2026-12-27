@@ -206,6 +206,7 @@ impl Tools {
                 json!({
                 "action": { "type": "string", "enum": actions },
                 "prompt": { "type": "string", "description": "For create: what to draw, as one detailed paragraph." },
+                "negativePrompt": { "type": "string", "maxLength": 4096, "description": "For create and edit: omit to use the recipe, set text to exclude what they ask, or send an empty string to clear it." },
                 "tier": { "type": "string", "enum": ["fast", "quality"], "description": "For create: fast (the default), or quality when the image matters: a finished picture, a portrait, something to keep." },
                 "image": { "type": "string", "description": "For edit and upscale: the image's path." },
                 "instruction": { "type": "string", "description": "For edit: the change, and what stays the same. The edited image is image 1; references are image 2 and on." },
@@ -494,6 +495,11 @@ impl Tools {
         };
         let (host, recipe) = self.pick(target, task)?;
         let mut body = json!({ "recipe": recipe });
+        if action != "upscale"
+            && let Some(text) = args["negativePrompt"].as_str()
+        {
+            body["negativePrompt"] = json!(text);
+        }
         let pngs = match action {
             "create" => {
                 body["prompt"] = json!(s(args, "prompt")?);

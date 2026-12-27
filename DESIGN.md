@@ -1764,6 +1764,12 @@ Lyrica can create and edit images, as ChatGPT does. The agent writes an
 image prompt from the conversation and checks the result. If the result is
 not correct, the agent tries again.
 
+The user's requested framing and references take priority over general
+photography advice. Starters use negative prompts for technical defects.
+The expanded recipe shows the active exclusions. A job can inherit, clear
+or replace them. Matching a template alone never imports another model's
+negative prompt.
+
 ### The `image` tool
 
 There is **one `image` tool**. It has the actions `create`, `edit` and
@@ -2146,7 +2152,12 @@ adapters map fast and quality to low and high.
 - A content refusal stops with the fixed `image_refusal` code, without the
   text of the provider. There is one exception: the harness quotes a Codex
   that declines, because Codex is the agent of the user.
-- No more image calls run in that turn.
+- A refusal or a successful Codex run without an image stops
+  further create and edit attempts in that turn. A question alone is no
+  evidence of a refusal. Other actions remain available. A partial batch
+  keeps its images and retries only the outstanding count on request.
+- Local models may use earlier cloud results. The current thread's privacy
+  rules govern every outbound request, including manual retries.
 
 ### Photos of the user
 
@@ -3480,9 +3491,8 @@ repository also gets, from its first turn:
   a cap, and with a list of its nested instruction files. Thus the agent
   follows the rules of each repository as Claude Code and Codex do
   (decided 2026-10-20);
-- five coding guidelines. On all models but Claude, also two execution
-  guidelines: read facts with a tool, and never invent a result that a
-  failure blocked;
+- five coding guidelines and the same two execution guidelines for all
+  models. Check facts with tools and never invent a blocked result.
 - one time in each turn, the repository branches, a maximum of ten commit
   subjects since the default base, and the cached checks of open pull
   requests.

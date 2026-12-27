@@ -48,7 +48,7 @@ const FLOW_SHIFT = new Set(["z-image", "krea2"]);
 
 /** Those of a job's settings (`set`) that sd.cpp doesn't use for this template or can't name. */
 export function sdcppUnused(template: string, set: Values): string[] {
-  const used = (k: string) => k === "steps" || k === "cfg" || (k === "shift" && FLOW_SHIFT.has(template))
+  const used = (k: string) => k === "steps" || k === "cfg" || k === "negativePrompt" || (k === "shift" && FLOW_SHIFT.has(template))
     || (k === "sampler" && !!SAMPLERS[String(set[k])]) || (k === "scheduler" && !!SCHEDULERS[String(set[k])]);
   return Object.keys(set).filter((k) => !used(k));
 }

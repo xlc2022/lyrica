@@ -7,7 +7,7 @@ import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { join, posix } from "node:path";
 import type { Readable, Writable } from "node:stream";
 import { HostRefused } from "./host.ts";
-import { cleanPng, ImagesCut, type GeneratedImage, type ImageInput, type ImageRequest } from "./images.ts";
+import { cleanPng, ImagesCut, IMAGE_REFUSAL_CODES, type GeneratedImage, type ImageInput, type ImageRequest } from "./images.ts";
 
 /**
  * Where Codex runs: Lyrica's sandbox (Workspace.codexBox), which holds only
@@ -131,11 +131,15 @@ function instructions(r: Exclude<ImageRequest, { action: "upscale" }>, reference
     r.action === "create" ? (r.tier === "fast" ? "Draft quality is fine." : "Use high quality.") : "",
     references ? `The other attached image${references > 1 ? "s are references" : " is a reference"}.` : "",
   ].filter(Boolean).join(" ");
-  return `${what} with the image generation tool, exactly once. Don't run commands, read files or write files. ${extra}\nWhen it's done, reply "done".\n\nPrompt:\n${r.prompt}`;
+  return `${what} with the image generation tool, exactly once. Don't run commands, read files or write files. ${extra}\nWhen it's done, reply "done". Only if the image tool explicitly declines on content grounds, reply "image_refusal:" followed by its reason if given.\n\nPrompt:\n${r.prompt}`;
 }
 
 /** Codex's JSON events, one per line of its output; any other line is skipped. Read once per run. */
-type CodexEvent = { type?: unknown; item?: { type?: unknown; text?: unknown } };
+type CodexEvent = {
+  type?: unknown; code?: unknown; message?: unknown;
+  error?: { code?: unknown; type?: unknown; message?: unknown };
+  item?: { type?: unknown; text?: unknown };
+};
 function events(out: string): CodexEvent[] {
   const list: CodexEvent[] = [];
   for (const line of out.split("\n")) {
@@ -185,11 +189,17 @@ function eventShape(list: CodexEvent[]): string {
   return types.slice(0, 20).join(", ") || "none";
 }
 
+// Error events and the requested status line are signals. Searching prose also matched "connection refused".
+function declined(list: CodexEvent[], reply?: string): boolean {
+  const status = (v: unknown) => typeof v === "string" && IMAGE_REFUSAL_CODES.some(code => v === code || v.startsWith(code + ":"));
+  return !!reply?.startsWith("image_refusal:") || list.some(e => (e.type === "error" || e.type === "turn.failed") &&
+    [e.code, e.error?.code, e.error?.type, e.error?.message, e.message].some(status));
+}
+
 /** A fixed line for a failed run: Codex's own output can contain the prompt. */
 function failure(out: string): HostRefused {
   if (/not logged in|log ?in again|sign in again|401|unauthori[sz]ed|refresh token/i.test(out)) return new HostRefused("invalid", "Codex is signed out: sign in under Settings → Codex.");
   if (/usage limit|rate limit|429/i.test(out)) return new HostRefused("unavailable", "Codex reached its usage limit.");
-  if (/content[_ ]policy|moderation|safety system|refus/i.test(out)) return new HostRefused("image_refusal", "Image generation was refused (image_refusal).");
   return new HostRefused("unavailable", "Codex couldn't make the image.");
 }
 
@@ -269,12 +279,18 @@ export async function codexImage(box: CodexBox, r: ImageRequest, signal?: AbortS
         const found = await imageFiles(generated);
         const file = reported.at(-1) ?? found.at(-1)?.path;
         box.log?.(`codex exec: ${stopped ? "stopped after its image" : `exit ${code}`}, ${found.length} image file${found.length === 1 ? "" : "s"} saved, events: ${eventShape(list)}`);
-        if (code !== 0 && !file) throw failure(out);
-        // A finished run with words and no image is Codex declining; its reply says why. It goes
-        // only to the tool result, never the journal.
-        const reply = lastReply(list);
-        if (!file && reply) throw new HostRefused("image_refusal", `Codex made no image (image_refusal). It said: "${reply}"`);
-        if (!file) throw new HostRefused("unavailable", "Codex returned no image.");
+        if (!file) {
+          const reply = lastReply(list);
+          if (declined(list, reply)) {
+            const reason = reply?.startsWith("image_refusal:") ? reply.slice("image_refusal:".length).trim() : undefined;
+            throw new HostRefused("image_refusal", reason
+              ? `Codex made no image (image_refusal). It said: "${reason}"`
+              : "Image generation was refused (image_refusal).");
+          }
+          if (code !== 0) throw failure(out);
+          // A question or a missing file after “done” is inconclusive. Don't spend another attempt.
+          throw new HostRefused("image_no_output", reply ? `Codex returned no image. It said: "${reply}"` : "Codex returned no image.");
+        }
         images.push(cleanPng(await readFile(file)));
       } finally {
         await rm(call, { recursive: true, force: true });

@@ -946,6 +946,9 @@ or `…/panel/t/<pool>/<project-thread>/threads`. A project's threads list is
   hosts and fixed-size workflows omit it. The row's facts say
   "fast", "quality" or "fast and quality", combining the copies' tiers. This follows principles 1 and 8 and ux §3's segmented
   control, §4's names and §6's recipe block; no caption or new widget.
+  **Negative prompt** opens above the settings for recipes that accept it.
+  The value is read-only for proposals and viewers. Managers can replace it
+  or choose Clear, then Save. Cancel restores the saved text.
   **Change** for a text encoder or VAE (`swap`, or Download another… to the
   download page), **Remove** for an added part or LoRA, **Use this recipe**
   (`confirm`), **Download the missing parts** (`download-parts`),
@@ -2153,6 +2156,10 @@ and §6's image row). The server computes choices from the current task list. Ed
 and puts it in the composer, above any unsent text, through an in-memory event; Resend repeats
 the image call, Try selects the next eligible endpoint. Resend shows at once;
 the other two join it when the options arrive. Busy calls hide the links. Both retries save results in the conversation and recheck consent.
+
+After a partial refusal the marker gives the number of images left.
+Resend and Try request that number. A clarification from Codex has no
+refusal marker.
 
 ## History
 

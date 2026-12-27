@@ -1,3 +1,4 @@
+import SHARED_UI from "./shared.json";
 import { ModelLabel, modelName } from "./ModelLabel.tsx";
 import { CloudImageControls } from "./CloudImageControls.tsx";
 // The Models area's Image models tab (docs/ux.md §6, "Image models, recipes and parts"): every image model, local and
@@ -511,6 +512,35 @@ function Lacking({ ctx, hostId, host, modelId, manages }: { ctx: MCtx; hostId: s
   return engine ? <NeedsEngine ctx={ctx} endpointId={hostId} host={host} status={status!} engine={engine} manages={manages} /> : null;
 }
 
+function NegativePrompt({ setting, editable, busy, save }: {
+  setting: NonNullable<HostRecipe["negativePrompt"]>; editable: boolean; busy: boolean; save: (value: string) => void;
+}) {
+  const { value, source } = setting;
+  const [draft, setDraft] = useState(value);
+  const words = SHARED_UI.negativePrompt;
+  return <details className="recipe-negative">
+    <summary>{words.label} <span className="muted">{value ? words[source] : words.none}</span></summary>
+    {editable ? <>
+      <textarea aria-label={words.label} rows={3} maxLength={4096} placeholder={words.none} value={draft} disabled={busy}
+        onChange={e => setDraft(e.target.value)} onKeyDown={e => {
+          if (e.key !== "Escape") return;
+          e.stopPropagation();
+          setDraft(value);
+          const section = e.currentTarget.closest("details")!;
+          section.open = false;
+          section.querySelector("summary")?.focus();
+        }} />
+      <div className="actions">
+        {draft && <button type="button" className="sm" disabled={busy} onClick={() => setDraft("")}>Clear</button>}
+        {draft !== value && <>
+          <button type="button" className="sm" disabled={busy} onClick={() => setDraft(value)}>Cancel</button>
+          <button type="button" className="sm primary" disabled={busy} onClick={() => save(draft)}>Save</button>
+        </>}
+      </div>
+    </> : <p>{value || words.none}</p>}
+  </details>;
+}
+
 function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean }) {
   const r = c.recipe;
   const [changing, setChanging] = useState<number>();
@@ -609,6 +639,8 @@ function CopyBlock({ L, c, details }: { L: Lib; c: RecipeCopy; details?: boolean
           </PartRow>
         ))}
       </ul>
+      {r.negativePrompt && <NegativePrompt key={r.id + r.negativePrompt.value} setting={r.negativePrompt}
+        editable={editable && !proposed} busy={L.busy} save={negativePrompt => change({ op: "defaults", defaults: { negativePrompt } })} />}
       {!details && (editable && !proposed || settings) && (
         <div className="copyfoot">
           {settings && <div className="copyfoot-settings">{useFor}{steps}{cfg}{editLimit}</div>}

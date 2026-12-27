@@ -108,7 +108,7 @@ function imageFields(reach: Pick<ImageReach, "video" | "translate">, o: { video?
     scheduler: Type.Optional(Type.String({ description: `${setting} a ComfyUI scheduler name (simple, beta, karras…).${ASKED}` })),
     shift: Type.Optional(Type.Number({ minimum: 0, maximum: 20, description: `${setting} the model sampling shift, for flow models.${ASKED}` })),
     guidance: Type.Optional(Type.Number({ minimum: 0, maximum: 30, description: `${setting} distilled guidance, for FLUX-style models.${ASKED}` })),
-    negativePrompt: Type.Optional(Type.String({ maxLength: 4096, description: `${setting} what to keep out of the picture, only when they ask to avoid something; most models ignore it at CFG 1. Only model hosts take it.` })),
+    negativePrompt: Type.Optional(Type.String({ maxLength: 4096, description: `${setting} omit to use the recipe, set text to exclude what they ask, or "" to clear for this job. Most models ignore it at CFG 1. Only model hosts take it.` })),
     colorMatch: Type.Optional(StringEnum(COLOR_MATCH, { description: `${f(["upscale", "upscale_video"])}: how the result's colours are matched to the original; omit for the model's own.` })),
     scale: Type.Optional(Type.Number({ minimum: 1, maximum: 4, description: `${f(["upscale", "upscale_video"])}: the factor.` })),
     maxSize: Type.Optional(Type.Integer({ minimum: 256, maximum: 8192, description: `${f(["upscale", "upscale_video"])}: the longest side's limit.` })),
@@ -183,7 +183,7 @@ const FILE_USE = { image: "edit, read, translate, upscale and pick take an image
 const upscaleSettings = (p: ImageArgs) => ({ ...(p.colorMatch === undefined ? {} : { colorMatch: p.colorMatch }), ...(p.seed === undefined ? {} : { seed: p.seed }) });
 
 /** The settings a call sets, replacing its model's for this job. */
-const sampling = (p: ImageArgs): JobSettings => Object.fromEntries(JOB_SETTINGS.filter((k) => given(p[k])).map((k) => [k, p[k]]));
+const sampling = (p: ImageArgs): JobSettings => Object.fromEntries(JOB_SETTINGS.filter((k) => k === "negativePrompt" ? p[k] !== undefined : given(p[k])).map((k) => [k, p[k]]));
 
 /**
  * The settings a call set, said after the model it was made with; never the negative prompt's words. Those the host
@@ -194,14 +194,14 @@ const samplingUsed = (p: ImageArgs, unused: string[] = []) => {
   const set = [...took("steps") ? [`${p.steps} steps`] : [], ...took("cfg") ? [`CFG ${p.cfg}`] : [],
     ...took("sampler") || took("scheduler") ? [[took("sampler") ? p.sampler : undefined, took("scheduler") ? p.scheduler : undefined].filter(given).join("/")] : [],
     ...took("shift") ? [`shift ${p.shift}`] : [], ...took("guidance") ? [`guidance ${p.guidance}`] : [],
-    ...given(p.negativePrompt) ? ["a negative prompt"] : []];
+    ...p.negativePrompt !== undefined && !unused.includes("negativePrompt") ? [p.negativePrompt ? "a negative prompt" : "negative prompt cleared"] : []];
   return set.length ? ` at ${set.join(", ")}` : "";
 };
 
 /** The settings a call set that the host's workflow takes no input for, said so the agent doesn't keep tuning them. */
 const unusedSaid = (unused: string[] | undefined) => {
   if (!unused?.length) return "";
-  const words = unused.map(k => k === "cfg" ? "CFG" : k);
+  const words = unused.map(k => k === "cfg" ? "CFG" : k === "negativePrompt" ? "negative prompt" : k);
   const list = words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words.at(-1)}` : words[0];
   return ` This model takes no ${list}, so ${words.length > 1 ? "they were" : "it was"} left out.`;
 };
@@ -232,7 +232,7 @@ export const REJECTS_BEFORE_ASKING = 8;
 export const ASK_INSTEAD = `That's ${REJECTS_BEFORE_ASKING} or more rejected attempts this turn. Stop retrying: pick the closest attempt and ask them what to change.`;
 
 /** What a refused call answers with; Resend and Try in the message still work. */
-export const REFUSED_THIS_TURN = "An image was refused earlier in this reply, so no more image calls run in this turn. Tell them what was refused and why.";
+export const REFUSED_THIS_TURN = "Image creation and editing stopped for this turn. Report only what the previous result says. Do not guess a reason.";
 
 /**
  * The tool's guidance: how to prompt and check pictures always, LoRAs while the models take some, and for clips and
@@ -241,12 +241,12 @@ export const REFUSED_THIS_TURN = "An image was refused earlier in this reply, so
  */
 export function imageGuidelines(reach: ImageReach): string[] {
   return [
-    "Write prompts from the conversation, then check each result, faces, hands and limbs against the source too, and retry if needed. Before retrying, reject the attempts that miss (the chat folds them away), or pick an earlier attempt that is best. Use clear_rejected only when they ask to delete this thread's rejected images.",
+    "Only report a refusal reason if the provider gives one. Write prompts from the conversation, then check each result, faces, hands and limbs against the source too, and retry if needed. Before retrying, reject the attempts that miss (the chat folds them away), or pick an earlier attempt that is best. Use clear_rejected only when they ask to delete this thread's rejected images.",
     "Draw exact layouts and diagrams as HTML, SVG or Mermaid.",
     "For create, describe the subject and what it does, then setting, light, framing and medium (photo, painting, sketch); keep to what they asked, and ask for text in the image only when they want it, quoted.",
-    "To change an image (theirs or one you made), use edit with it as image, never as a reference too; create makes a new picture from a prompt. Look at the image first; name the one change plainly, say what goes, and say what stays (faces, body, pose, framing, light). Make one big change per edit: for a new setting and a new outfit, edit twice, each from the last result.",
+    "To change an image (theirs or one you made), use edit with it as image, never as a reference too; create makes a new picture from a prompt. Look at the image first; name the one change plainly, say what goes, and say what stays (faces, body, pose, framing, light). If a complex edit misses, try one change at a time.",
     "With a mask, say what replaces what is under it. Set replace when the masked thing becomes something else (a painting into a mirror), and then write the instruction as the finished scene (a round mirror on a warm beige wall); leave it off to recolour or reshape what's there, which keeps the rest of it.",
-    "For a person from reference photos, say \"the person from the reference images\", not an image number; ask for one new angle per edit, or several views as one wide create. For an exact garment, pass its photo as a reference. Word a change of build strongly. For a relative, pass no photo: describe the traits they share and how they differ.",
+    "Follow their reference and framing choices. For a likeness, identify the person from the reference images. If a relative looks identical, describe shared traits and differences. For an exact garment, use its photo if given.",
     "Set model only when they name an image model, to that name; never guess one. Set host only when they name where it runs. When the result says a model was passed over, tell them which model made it and why.",
     ...(reach.loras.length ? ["When they ask for a LoRA, set loras with its name and the strength they said (1 if they gave none); say which model it went with. If it isn't found, tell them, with the LoRAs there are."] : []),
     ...(reach.translate ? ["To put the text in a picture into another language, use read, then translate, never edit, and no other model instead. Open the image-translate skill before you read and follow it."] : []),
@@ -266,12 +266,11 @@ const sameReach = (a: ImageReach, b: ImageReach) => a.video === b.video && a.tra
 
 export function createImageExtension(o: ImageTools): ExtensionFactory {
   return pi => {
-    // A refusal ends image calls for the rest of the agent run (the agent's turn): a reworded prompt would
-    // spend more of a plan on what was just declined.
-    let refused = false;
+    // Avoid spending a second attempt after a decline or an unanswered request.
+    let stopped = false;
     // Attempts rejected this turn, each once: past a few, retrying is less use than asking (ASK_INSTEAD).
     const rejects = new Set<string>();
-    pi.on("agent_start", () => { refused = false; rejects.clear(); });
+    pi.on("agent_start", () => { stopped = false; rejects.clear(); });
     /** What the tool was registered for; it is registered again when the models come to do more or less, never for a host away. */
     let registered: ImageReach | undefined;
     const register = (reach: ImageReach) => {
@@ -283,11 +282,11 @@ export function createImageExtension(o: ImageTools): ExtensionFactory {
         promptGuidelines: imageGuidelines(reach),
         parameters: toolParameters(o, reach),
         async execute(id, p, signal, update) {
-          if (refused) throw new Error(REFUSED_THIS_TURN);
+          if (stopped && (p.action === "create" || p.action === "edit")) throw new Error(REFUSED_THIS_TURN);
           // How far a model host has got, for the chat's placeholder (docs/ux.md, "An image the agent made").
           const onProgress = update && ((progress: JobProgress) => update({ content: [], details: { progress } } as never));
           const result = await executeImage(o, id, p as ImageArgs, signal, onProgress);
-          if ("imageRefusal" in result.details) refused = true;
+          if ("imageRefusal" in result.details || "imageNoOutput" in result.details) stopped = true;
           if ("rejected" in result.details) for (const path of result.details.rejected ?? []) rejects.add(path);
           if ("rejected" in result.details && rejects.size >= REJECTS_BEFORE_ASKING) {
             return { ...result, content: [...result.content, { type: "text" as const, text: ASK_INSTEAD }] };
@@ -564,6 +563,8 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
     if (err instanceof NoModel && err.name !== "Offline" && !attempted && request.action === "create" && request.references?.length) {
       throw new Error(`${err.message}. To change an image, use edit with it as image.`, { cause: err });
     }
+    if (err instanceof HostRefused && err.code === "image_no_output") return {
+      content: [{ type: "text" as const, text: err.message }], isError: true, details: { imageNoOutput: true } };
     if (!(err instanceof HostRefused) || err.code !== "image_refusal" || !attempted) throw withModel(err, p.action, attempted, signal);
     return { content: [{ type: "text" as const, text: err.message }], isError: true,
       details: { imageRefusal: { code: "image_refusal" as const, offeringId: attempted.offering.id, endpointId: attempted.endpoint.id } } };
@@ -578,9 +579,13 @@ export async function executeImage(o: ImageTools, id: string, p: ImageArgs, sign
   const passed = out.resolution.passedOver ?? [];
   const fellBack = passed.length ? ` Passed over first: ${passed.map(s => `${s.label} (${s.reason.replace(/^it /, "")})`).join("; ")}.` : "";
   // A batch that stopped partway says so: how many of the count it made, and why the rest weren't.
+  const remaining = (p.count ?? 1) - out.images.length;
+  const stop = out.stopCode === "image_refusal" ? { imageRefusal: { code: "image_refusal" as const,
+    offeringId: out.resolution.offering.id, endpointId: out.resolution.endpoint.id, remaining } }
+    : out.stopCode === "image_no_output" ? { imageNoOutput: true } : {};
   const cut = out.stopped ? ` Made ${out.images.length} of ${p.count ?? 1}: ${out.stopped}` : "";
   return { content: [{ type: "text" as const, text: `Made with ${modelName(out.resolution.offering)} on ${out.resolution.endpoint.name}${samplingUsed(p, out.unused)}.${cut}${unusedSaid(out.unused)}${seedsOf(out.images.map(i => i.seed))}${lorasUsed(out.loras)}${fellBack} Saved ${paths.join(", ")}.` },
-    ...await Promise.all(out.images.map((i, n) => shown(i.bytes, i.type, paths[n]!)))], details: { image: part } };
+    ...await Promise.all(out.images.map((i, n) => shown(i.bytes, i.type, paths[n]!)))], details: { image: part, ...stop } };
 }
 
 /**

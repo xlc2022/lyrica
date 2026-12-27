@@ -1,4 +1,11 @@
 {
+  "negativePrompt": {
+    "label": "Negative prompt",
+    "none": "None",
+    "recipe": "Recipe",
+    "starter": "Matches starter",
+    "workflow": "Workflow"
+  },
   "ablation": {
     "thread": "Thread settings",
     "label": "Refusal ablation",

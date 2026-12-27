@@ -46,6 +46,6 @@
     "cfg": 4,
     "sampler": "euler",
     "scheduler": "normal",
-    "negativePrompt": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact"
+    "negativePrompt": "worst quality, bad anatomy, jpeg artifact"
   }
 }

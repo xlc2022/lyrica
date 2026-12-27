@@ -6,6 +6,8 @@ use serde_json::json;
 
 use super::{Session, Waker, widgets as w};
 use crate::agent::Event;
+use crate::shared::negative_prompt;
+use crate::state::ModelRef;
 use crate::theme;
 use crate::tools::{image_job, stamp};
 
@@ -16,6 +18,8 @@ pub enum Msg {
 
 pub struct ImagesView {
     pub prompt: String,
+    // Kept in this view only. An empty override clears the recipe's negative prompt.
+    negative: Option<(ModelRef, String)>,
     pub quality: bool,
     pub shape: usize,
     pub count: u32,
@@ -31,6 +35,7 @@ impl Default for ImagesView {
     fn default() -> Self {
         Self {
             prompt: String::new(),
+            negative: None,
             quality: false,
             shape: 0,
             count: 1,
@@ -60,16 +65,22 @@ pub fn handle(s: &mut Session, m: Msg) {
     }
 }
 
+impl ImagesView {
+    fn recipe_task(&self) -> &'static str {
+        if self.source.is_some() {
+            "image_edits"
+        } else if self.quality {
+            "quality_images"
+        } else {
+            "fast_images"
+        }
+    }
+}
+
 fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker) {
     let v = &mut s.images;
     let edit = v.source.is_some();
-    let task = if edit {
-        "image_edits"
-    } else if v.quality {
-        "quality_images"
-    } else {
-        "fast_images"
-    };
+    let task = v.recipe_task();
     let Some(target) = s.store.state().settings.tasks.get(task).cloned() else {
         v.error = Some("No recipe for this in Settings → Models.".into());
         return;
@@ -79,6 +90,9 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker) {
         return;
     };
     let mut body = json!({ "recipe": target.model, "prompt": v.prompt.trim(), "count": v.count });
+    if let Some((_, text)) = v.negative.as_ref().filter(|(model, _)| model == &target) {
+        body["negativePrompt"] = json!(text);
+    }
     if let Some(src) = &v.source {
         use base64::Engine;
         match s.store.read_file(src) {
@@ -91,6 +105,7 @@ fn start(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker) {
     } else {
         body["aspectRatio"] = json!(SHAPES[v.shape]);
     }
+    v.negative = None;
     v.busy = true;
     v.error = None;
     let (host, store, waker) = (h.host.clone(), s.store.clone(), waker.clone());
@@ -208,6 +223,47 @@ pub fn ui(s: &mut Session, rt: &tokio::runtime::Runtime, waker: &Waker, ui: &mut
                             }
                         });
                     });
+                    let target = store.state().settings.tasks.get(v.recipe_task()).cloned();
+                    let negative = target.as_ref().and_then(|model| {
+                        let recipe = s.hosts.get(&model.host)?.recipes.iter().find(|r| r["id"] == model.model)?;
+                        Some((model, recipe["negativePrompt"]["value"].as_str()?, recipe["negativePrompt"]["source"].as_str()?))
+                    });
+                    if v.negative.as_ref().is_some_and(|(model, _)| negative.map(|(m, _, _)| m) != Some(model)) {
+                        v.negative = None;
+                    }
+                    if let Some((model, value, source)) = negative {
+                        let label = if v.negative.is_some() {
+                            "Custom"
+                        } else if value.is_empty() {
+                            negative_prompt("none")
+                        } else {
+                            negative_prompt(match source {
+                                "starter" => "starter",
+                                "workflow" => "workflow",
+                                _ => "recipe",
+                            })
+                        };
+                        egui::CollapsingHeader::new(format!("{} · {label}", negative_prompt("label"))).id_salt("image-negative").show(
+                            ui,
+                            |ui| {
+                                let mut custom = v.negative.is_some();
+                                if ui.checkbox(&mut custom, "Override for this image").changed() {
+                                    v.negative = custom.then(|| (model.clone(), value.to_owned()));
+                                }
+                                if let Some((_, text)) = &mut v.negative {
+                                    ui.add(
+                                        egui::TextEdit::multiline(text)
+                                            .desired_rows(2)
+                                            .desired_width(f32::INFINITY)
+                                            .char_limit(4096)
+                                            .hint_text(negative_prompt("none")),
+                                    );
+                                } else if !value.is_empty() {
+                                    ui.label(value);
+                                }
+                            },
+                        );
+                    }
                     if v.busy {
                         match v.progress {
                             Some(p) => ui.add(egui::ProgressBar::new(p as f32).show_percentage()),

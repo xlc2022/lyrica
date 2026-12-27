@@ -113,6 +113,15 @@ defaults** clears this chat's strengths and its refusal ablation.
 
 The sound plays on the desktop's sound server (PulseAudio or PipeWire).
 
+## Change the negative prompt for one image
+
+In **Images**, select a recipe through the image tier or choose an image
+to edit. Open **Negative prompt** to see what the recipe avoids. Select
+**Override for this image** and enter different text or empty the field.
+The override ends when you start the job or switch recipes. The host's
+saved settings stay the same. You can also ask for a one-time override
+in chat.
+
 ## Upscale an image
 
 In **Settings → Models**, select a recipe for **Image upscaling**. Then

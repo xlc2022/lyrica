@@ -167,7 +167,7 @@ export class RecipeBook {
     return t.parts.every((s) => s.optional || r.parts.some((p) => p.role === s.role && (s.slot === undefined || p.slot === s.slot)));
   }
 
-  describe(r: Recipe, files: Set<string>) {
+  describe(r: Recipe, files: Set<string>, sdcpp = false) {
     const t = this.templates.get(r.template);
     // A recipe made by a newer host (read after a rollback, say) does nothing here.
     if (!t) return { ...r, useFor: r.useFor ?? "both", ready: false, mask: false, references: 0, does: [], unsupported: `This host has no template ${r.template}; update it to use this recipe.` };
@@ -175,9 +175,17 @@ export class RecipeBook {
     const extend = t.continuation && !r.longestSeconds && r.does.some((a) => a === "video" || a === "animate") ? ["extend" as const] : [];
     // An upscaler whose template has a clip workflow upscales clips too.
     const clips = t.clipWorkflow && r.does.includes("upscale") ? ["upscale_video" as const] : [];
+    // A blank is adjustable even when the recipe hasn't saved a value. sd.cpp takes it directly.
+    const unbound = unboundSettings(t, { ...r.defaults, negativePrompt: "" });
+    const acceptsNegative = sdcpp || !unbound.includes("negativePrompt");
+    const value = r.defaults.negativePrompt ?? t.defaults?.negativePrompt ?? "";
+    const starter = r.starter && this.starters.find(s => s.id === r.starter);
+    const source = r.defaults.negativePrompt === undefined ? "workflow"
+      : starter && starter.defaults.negativePrompt === value ? "starter" : "recipe";
     return { ...r, does: [...r.does, ...extend, ...clips], useFor: r.useFor ?? "both", ready: this.ready(r, files), mask: t.mask, references: t.references, custom: !!t.custom, workflowBase: t.custom?.base ?? null,
       // A built-in may take no input for a setting too: SDXL's has no shift.
-      unbound: unboundSettings(t, r.defaults),
+      ...(acceptsNegative ? { negativePrompt: { value, source } } : {}),
+      unbound: unbound.filter(k => r.defaults[k] !== undefined && !(sdcpp && k === "negativePrompt")),
       ...(hasEditLimit(t) ? { editMegapixels: r.defaults.editMegapixels ?? t.defaults!.editMegapixels } : {}),
       ...(t.video ? { video: { ...clipSpec(t.video, present(r, files)), longestSeconds: longestSeconds(t, r.longestSeconds) } } : {}) };
   }
@@ -239,9 +247,12 @@ export class RecipeBook {
           }
         }
       }
+      // A template match can supply sampling settings, but the exclusions belong to the particular model.
+      const defaults = { ...starter?.defaults };
+      if (!exact) delete defaults.negativePrompt;
       this.recipes.push({
         id: randomUUID(), name: prettyName(main.file), state: "proposed", arch: t.arch, template: t.name, does: t.does, useFor: "both",
-        parts: recipeParts, loras: [], defaults: { ...(starter?.defaults ?? {}) }, base: null, starter: null,
+        parts: recipeParts, loras: [], defaults, base: null, starter: null,
         // The limit is for the starter's own small file (w4a8, w6a8), not for its template.
         ...(exact?.longestSeconds ? { longestSeconds: exact.longestSeconds } : {}),
       });

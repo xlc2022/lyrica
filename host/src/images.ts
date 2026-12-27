@@ -303,7 +303,7 @@ export class Images {
    * Either way it says why when that's nothing.
    */
   private describe(r: Recipe, files: Set<string>) {
-    const book = this.book.describe(r, files);
+    const book = this.book.describe(r, files, !!this.sdcpp);
     // A recipe that does nothing takes no LoRA either.
     if ("unsupported" in book) return { ...book, takesLoras: [] };
     const t = this.book.templates.get(r.template)!;

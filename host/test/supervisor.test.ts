@@ -222,8 +222,8 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       expect(run.cfg).toMatchObject({
         sampling: { temperature: 1, top_p: 1 }, reasoning_effort: "high",
         exe: `${root}/build/maya-ds4`, model_name: id, gpu: [0, 1], port: 8000, web_ui: false, model_management: false,
-        ablate: { file: expect.stringMatching(/1214-refusal-direction.bin$/), default: false },
-        args: expect.arrayContaining(["--pack", expect.stringMatching(/maya-ds4$/), "--max-context", "262144", "--tp", "1", "--parallel", "2", "--ablate", "--ablate-default", "off"]),
+        ablate: { file: expect.stringMatching(/1214-refusal-direction.bin$/), default: true },
+        args: expect.arrayContaining(["--pack", expect.stringMatching(/maya-ds4$/), "--max-context", "262144", "--tp", "1", "--parallel", "2", "--ablate", "--ablate-default", "on"]),
       });
       const option = (n: number, key: string) => {
         const args = JSON.parse(lines("runs")[n]!).cfg.args;
@@ -232,6 +232,7 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       expect(option(0, "--vision")).toBeUndefined();
       expect(option(0, "--dspark")).toBe("on");
       expect(option(0, "--ablate")).toBe(run.cfg.ablate.file);
+      expect(option(0, "--ablate-default")).toBe("on");
       expect(lines("measurements")).toHaveLength(1);
       // A new generation restarts the server, but the pack, still matching its shards, isn't built again.
       write({ [id]: { ...spec, attempt: "a2" } }, 1);
@@ -243,7 +244,7 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       await until(() => lines("runs").length === 3);
       expect(option(2, "--vision")).toBe("off");
       expect(option(2, "--dspark")).toBe("none");
-      expect(JSON.parse(lines("runs")[2]!).cfg.ablate.default).toBe(false);
+      expect(JSON.parse(lines("runs")[2]!).cfg.ablate.default).toBe(true);
       expect(lines("measurements")).toHaveLength(1);
       // Remeasure on a different GPU. A marginal win or a failed measurement leaves drafting off.
       for (const gpu of [1, 2]) {
@@ -329,11 +330,11 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       const fcfg = JSON.parse(lines("runs")[1]!);
       expect(fcfg).toMatchObject({ exe: `${root}/build/maya`, model_name: flash,
         env: { MAYA_GLM_NO_MTP: "1" },
-        ablate: { file: direction, default: false },
+        ablate: { file: direction, default: true },
         vision: { exe: `${root}/build-vision/bin/maya-vision`, gpu: true,
           model: join(models, "glm/vision/GLM-5.3-Flash-vocab.gguf"), mmproj: join(models, "glm/vision/mmproj-GLM-5.3-Flash-F16.gguf") },
         args: ["--glm-pack", expect.stringMatching(/\/gguf\/pack$/), "--max-context", "262144", "--expert-cache", "auto", "--prefill", "auto",
-          "--kv-streaming", "on", "--expert-profile", `${root}/data/expert-profile-glm.bin`, "--ablate", direction, "--ablate-default", "off"] });
+          "--kv-streaming", "on", "--expert-profile", `${root}/data/expert-profile-glm.bin`, "--ablate", direction, "--ablate-default", "on"] });
       expect(readFileSync(join(fcfg.tokenizer, "chat_template.jinja"), "utf8")).toBe("glm-5 template");
     } finally {
       proc.kill("SIGTERM");
@@ -370,9 +371,9 @@ describe.skipIf(!python)("the vLLM supervisor", () => {
       const cfg = runs()[0];
       expect(cfg).toMatchObject({
         exe: `${root}/build/maya-nemochonk`, backend: "cuda", model_name: id, gpu: [0, 1], web_ui: false, model_management: false,
-        ablate: { file: direction, default: false }, sampling: { temperature: 1, top_p: 1, min_p: 0.005 }, reasoning_effort: "high",
+        ablate: { file: direction, default: true }, sampling: { temperature: 1, top_p: 1, min_p: 0.005 }, reasoning_effort: "high",
         args: [...base, "--gpus", "0,1", "--drafting", "auto", "--mmproj", join(models, "nano/vision/mmproj-NemoChonk-Nano-95B-A7B-Preview-BF16.gguf"),
-          "--ablate", direction, "--ablate-default", "off"],
+          "--ablate", direction, "--ablate-default", "on"],
       });
       expect(readFileSync(cfg.chat_template, "utf8")).toBe(join(models, id));
       serve(1, { gpus: [0], maxNumSeqs: 2, vision: false, mtp: false });

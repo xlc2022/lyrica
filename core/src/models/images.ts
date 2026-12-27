@@ -202,7 +202,8 @@ async function openai(t: Target, r: ImageRequest, signal?: AbortSignal): Promise
 }
 
 /** A fixed code and message: provider prose can contain the prompt. */
-const isRefusal = (code: unknown) => ["content_policy_violation", "content_filter", "moderation_blocked", "image_refusal"].includes(String(code));
+export const IMAGE_REFUSAL_CODES = ["content_policy_violation", "content_filter", "moderation_blocked", "image_refusal"] as const;
+const isRefusal = (code: unknown) => IMAGE_REFUSAL_CODES.some(c => c === code);
 const imageRefusal = () => new HostRefused("image_refusal", "Image generation was refused (image_refusal).");
 
 
@@ -226,7 +227,7 @@ export const CLOUD_IMAGE_PROVIDERS: Readonly<Record<string, CloudImageProvider>>
 
 /** `loras`: those a host job applied, when it applied any. */
 /** `stopped`: why a batch made one image at a time ended short of its count (ImagesCut), with the images it made. */
-export async function imageAt(t: Target, r: ImageRequest, signal?: AbortSignal, onProgress?: (p: JobProgress) => void): Promise<{ images: GeneratedImage[]; sampling?: Sampling; loras?: AppliedLora[]; unused?: string[]; stopped?: string }> {
+export async function imageAt(t: Target, r: ImageRequest, signal?: AbortSignal, onProgress?: (p: JobProgress) => void): Promise<{ images: GeneratedImage[]; sampling?: Sampling; loras?: AppliedLora[]; unused?: string[]; stopped?: string; stopCode?: string }> {
   if (!t.host) {
     const provider = CLOUD_IMAGE_PROVIDERS[t.api ?? "openai-compatible"];
     if (!provider) throw new HostRefused("unsupported", "This endpoint has no image provider.");
@@ -238,7 +239,7 @@ export async function imageAt(t: Target, r: ImageRequest, signal?: AbortSignal, 
     try { return { images: await provider.run(t, req, signal) }; }
     catch (e) {
       signal?.throwIfAborted();
-      if (e instanceof ImagesCut) return { images: e.made, stopped: e.message };
+      if (e instanceof ImagesCut) return { images: e.made, stopped: e.message, stopCode: e.code };
       if (e instanceof HostRefused || e instanceof HostIdentityChanged) throw e;
       throw new HostRefused("invalid", "The image endpoint returned an invalid image response.");
     }

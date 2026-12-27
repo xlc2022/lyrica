@@ -66,6 +66,11 @@ pub fn message(key: &str) -> &'static str {
     word("messages", key)
 }
 
+/// The recipe's negative prompt in Images.
+pub fn negative_prompt(key: &str) -> &'static str {
+    word("negativePrompt", key)
+}
+
 /// Refusal ablation in the model list and thread drawer.
 pub fn ablation(key: &str) -> &'static str {
     word("ablation", key)

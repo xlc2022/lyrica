@@ -398,6 +398,15 @@ describe("image calls through the router (principles 1 and 2)", () => {
     expect(s.workstation.server.images).toEqual([]);
     expect(kind === "key" ? vi.mocked(fetch).mock.calls.length : asked.length).toBe(1);
   });
+  it("leaves a Codex question for the user without trying the paid fallback", async () => {
+    const s = await setup();
+    const { ref } = await planImages(s);
+    s.models.setColumnTask(s.ada.id, "general", "image.fast", [ref, s.ref]);
+    codex(s, () => new HostRefused("image_no_output", "Which garden?"));
+    vi.stubGlobal("fetch", vi.fn());
+    await expect(s.models.image(s.ctx(), { action: "create", prompt: "A garden", tier: "fast" })).rejects.toMatchObject({ code: "image_no_output" });
+    expect(fetch).not.toHaveBeenCalled();
+  });
   it("falls back to the keyed offering when Codex can't make the image", async () => {
     const s = await setup();
     const { ref } = await planImages(s);
@@ -416,7 +425,7 @@ describe("image calls through the router (principles 1 and 2)", () => {
     codex(s, () => new ImagesCut([...made, ...made], new HostRefused("unavailable", "Codex reached its usage limit.")));
     vi.stubGlobal("fetch", vi.fn());
     const out = await s.models.image(s.ctx(), { action: "create", prompt: "A garden", tier: "fast", count: 4 });
-    expect(out).toMatchObject({ resolution: { ref }, stopped: "Codex reached its usage limit." });
+    expect(out).toMatchObject({ resolution: { ref }, stopCode: "unavailable", stopped: "Codex reached its usage limit." });
     expect(out.images).toHaveLength(2);
     expect(fetch).not.toHaveBeenCalled();
   });

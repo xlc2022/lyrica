@@ -3,7 +3,7 @@
   "name": "RealVisXL V5.0",
   "family": "SDXL",
   "template": "sdxl",
-  "notes": "Settings: https://huggingface.co/SG161222/RealVisXL_V5.0/blob/ac93e0dda1f6d448cae19bbfab8c5e720a5e48bc/README.md: DPM++ 2M Karras with 50+ steps (30+ is its figure for DPM++ SDE Karras), and its negative prompt. The card gives no CFG.",
+  "notes": "Settings: https://huggingface.co/SG161222/RealVisXL_V5.0/blob/ac93e0dda1f6d448cae19bbfab8c5e720a5e48bc/README.md: DPM++ 2M Karras with 50+ steps (30+ is its figure for DPM++ SDE Karras), and a shorter negative prompt limited to anatomy errors. The card gives no CFG.",
   "parts": [
     {
       "role": "checkpoint",
@@ -22,6 +22,6 @@
     "scheduler": "karras",
     "width": 1024,
     "height": 1024,
-    "negativePrompt": "bad hands, bad anatomy, ugly, deformed, face asymmetry, eyes asymmetry, deformed eyes, deformed mouth, open mouth"
+    "negativePrompt": "bad hands, bad anatomy, deformed, deformed eyes, deformed mouth"
   }
 }

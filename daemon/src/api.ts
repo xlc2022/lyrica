@@ -1583,7 +1583,7 @@ export interface Transcription { text: string; seconds: number; model: string }
 // --- Messages ---
 
 /** One part of a stored message, as the UI draws it. */
-export interface ImageRefusal { code: "image_refusal"; offeringId: string; endpointId: string }
+export interface ImageRefusal { code: "image_refusal"; offeringId: string; endpointId: string; remaining?: number }
 /** GET …/image-calls/:toolCallId: current retry choices. POST { next?: boolean }: retry the stored call. */
 export interface ImageRetryOptions { next?: { offeringId: string; label: string }; userMessage?: { n: number; text: string }; canEdit: boolean }
 

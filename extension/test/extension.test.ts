@@ -298,10 +298,10 @@ describe("a Claude plan with Plain prompt on", () => {
     } as unknown as ExtensionAPI;
     const { context } = (await withMemory()).thread();
     void createLyricaExtension(context, { persona: () => persona, profile: () => profile, recentWork: () => "SELECTED-WORK", now: () => new Date("2026-12-04T09:30:00Z"),
-      plainPrompt: (provider) => provider === "claude-plan-1" })(pi);
+      repository: async () => true, plainPrompt: (provider) => provider === "claude-plan-1" })(pi);
     const turn = async (provider: string) => {
       const options = { cwd: "/", selectedTools: [], sections: {} as Record<string, string> };
-      const result = await handlers.get("before_agent_start")!({ type: "before_agent_start", messageType: "user", prompt: "sing me a song", systemPrompt: "", systemPromptOptions: options }, { hasUI: false, model: { provider } });
+      const result = await handlers.get("before_agent_start")!({ type: "before_agent_start", messageType: "user", prompt: "sing me a song", systemPrompt: "", systemPromptOptions: options }, { hasUI: false, model: { provider, id: "claude-opus" } });
       return { options, result };
     };
     const plain = await turn("claude-plan-1");
@@ -310,6 +310,7 @@ describe("a Claude plan with Plain prompt on", () => {
     // Claude's provider drops the prompt; a turn that falls back to another model keeps it, so it has the persona and what the agent knows.
     expect(plain.options).toMatchObject({ customPrompt: "She is Lyrica." });
     expect(plain.options.sections.user).toContain("Ada");
+    expect(plain.options.sections.tools).toContain("Read file contents, git state");
     expect(active).toContain("remember");
     const messages = [{ role: "user", content: "Hello", timestamp: 1 }];
     expect(handlers.get("context_with_system")!({ type: "context_with_system", messages }, { model: { provider: "claude-plan-1" } })).toBeUndefined();

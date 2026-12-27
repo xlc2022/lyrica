@@ -51,7 +51,7 @@ Principle 1: a stronger local model on a host Lyrica already has.
   off for this load. On and Off bypass measurement.
 - **Refusal directions.** The scanner checks the direction's control
   vector metadata against the model family. The engine loads the
-  file at its published scale with `--ablate-default off`. Lyrica
+  file at its published scale with `--ablate-default on`. Lyrica
   and Local send the user's `ablate` value per request, initially true.
   A thread override takes precedence over the copy preference.
 - **The pack:** `tools/ds4/pack_gguf.py --model <folder> --out <pack>`

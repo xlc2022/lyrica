@@ -82,6 +82,11 @@ reading them whole.
   Check the workflow on desktop and phone. Keep any screenshots local.
   In the PR and handoff, list any controls you moved or grouped and where
   to find them now.
+- **Explain behavioral limits (principles 2, 6 and 9).** When changing prompts,
+  starter defaults or tool restrictions, document what triggers the rule,
+  why it belongs in the harness and how a user can see or change it.
+  Keep provider decisions attributable to that provider. Do not import a
+  contributor's own model policies or infer a policy from an outage.
 - **Respect the budgets in principle 8.** Going over one takes an agreed
   change to DESIGN.md, or removing something else.
 - **Keep the boundaries structural.** Private memory is reached only through

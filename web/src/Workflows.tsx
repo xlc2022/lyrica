@@ -1,3 +1,4 @@
+import SHARED_UI from "./shared.json";
 // Custom ComfyUI workflows (docs/ux.md §6, "Image models, recipes and parts"; host/API.md, "Custom workflows"):
 // Download image model's Workflow source imports a ComfyUI Export (API) file, and Edit workflow shows the draft or a
 // model's workflow (its own custom one, or the built-in template it runs on, which a save turns into the model's own
@@ -27,7 +28,7 @@ const BLANKS: Record<string, string[]> = {
   animate: ["prompt", "negativePrompt", ...SIZE, ...SAMPLING, "frames", "fps", "image"],
 };
 export const BLANK_WORD: Record<string, string> = {
-  prompt: "Prompt", negativePrompt: "Negative prompt", width: "Width", height: "Height", count: "Count", seed: "Seed", steps: "Steps", cfg: "CFG",
+  prompt: "Prompt", negativePrompt: SHARED_UI.negativePrompt.label, width: "Width", height: "Height", count: "Count", seed: "Seed", steps: "Steps", cfg: "CFG",
   sampler: "Sampler", scheduler: "Scheduler", shift: "Shift", guidance: "Guidance", image: "Image", frames: "Frames", fps: "Frame rate",
   reference1: "Reference 1", reference2: "Reference 2", reference3: "Reference 3", reference4: "Reference 4", model: "Model", clip: "Text encoder", vae: "VAE",
 };

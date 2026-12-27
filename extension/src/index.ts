@@ -5,7 +5,7 @@ import { assemble, DEFAULT_BUDGETS, turnTime, type Budgets, type Section } from 
 import { frameMidTurn, contextLines, registerContext, type ContextMeter } from "./context.ts";
 import { setToolsOff } from "./gate.ts";
 import { earlierText, hiddenBy, keptFrom, memorySections, type MemoryContext } from "./memory.ts";
-import { CODE_GUIDELINES, CODING_GUIDELINE, EXECUTION_GUIDELINES, needsExecutionGuidelines } from "./code.ts";
+import { CODE_GUIDELINES, CODING_GUIDELINE, EXECUTION_GUIDELINES } from "./code.ts";
 import { RULES_IN_ALL } from "./code-repositories.ts";
 import { registerSkillTool, SKILLS_IN_ALL, type SkillToolOptions } from "./skills.ts";
 import { SELF_PRIMER } from "./primer.ts";
@@ -155,7 +155,7 @@ export function createLyricaExtension(thread: ThreadContext, opts: LyricaOptions
     // never to save it to a file); the coding guideline is about work outside a project chat, so not in one.
     const kept = pi.getAllTools().some((t) => t.name === "jobs");
     const tools = toolGuidance({ ...options, selectedTools: active }, [...CONTINUATION_GUIDELINES, ...WORK_GUIDELINES, ...(kept ? [] : [OUTPUT_TO_FILE]), ...(opts.projectThreads ? [] : [CODING_GUIDELINE]),
-      ...(p.code ? [CODE_GUIDELINES, ...(needsExecutionGuidelines(ctx.model) ? [EXECUTION_GUIDELINES] : [])] : [])]);
+      ...(p.code ? [CODE_GUIDELINES, EXECUTION_GUIDELINES] : [])]);
     const { tools: _old, ...rest } = options.sections ?? {};
     options.sections = { ...(tools ? { tools } : {}), ...rest };
     // A plain prompt isn't sent, so there is nothing of it to count or show.

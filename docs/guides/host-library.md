@@ -209,6 +209,21 @@ The two Download pages have **Upload**.
 - The host checks the file as it checks a download, but there is no
   checksum with which to compare it.
 
+## Check what an image model avoids
+
+In **Models → Image models**, expand a model and open **Negative prompt**
+on the host copy. A negative prompt steers the result away from the
+features it names. Some models give it little or no weight at CFG 1.
+
+**Matches starter** means the saved text matches the current starter.
+**Recipe** means the copy has its own text. **Workflow** means the
+workflow supplies it. **None** means the field is empty.
+
+If you manage the host, edit the text or choose **Clear**, then **Save**.
+This changes the copy for everyone who uses it. For just one job, ask
+in chat to clear or replace the negative prompt for that image or clip.
+A workflow with no adjustable negative prompt has no field here.
+
 ## Bring a model up to its starter's settings
 
 The settings of a starter change with the updates of Lyrica: the steps, the

@@ -3,7 +3,7 @@ import { LIVE_STATUSES, type Role, type SubagentRecord } from "@lyrica/core";
 import { Type, type Static } from "typebox";
 import { StringEnum } from "../string-enum.ts";
 import { memorySections } from "../memory.ts";
-import { EXECUTION_GUIDELINES, needsExecutionGuidelines } from "../code.ts";
+import { EXECUTION_GUIDELINES } from "../code.ts";
 import { setToolsOff } from "../gate.ts";
 import { OUTPUT_TO_FILE, startsRequest, startText, toolGuidance, WORK_GUIDELINES, type ThreadContext } from "../index.ts";
 import { syncEntries } from "../record.ts";
@@ -278,10 +278,10 @@ export function createSubagentExtension(thread: ThreadContext, role: Role, hooks
     pi.on("session_start", (_event, ctx) => {
       setToolsOff(pi, ctx, "role", pi.getAllTools().map((t) => t.name).filter((n) => !allowed.has(n)));
     });
-    pi.on("before_agent_start", async (event, ctx) => {
+    pi.on("before_agent_start", async (event) => {
       const o = event.systemPromptOptions;
       // A subagent has no jobs tool, so its long output goes to a file to be read past the cut.
-      const tools = toolGuidance(o, [...WORK_GUIDELINES, OUTPUT_TO_FILE, ...(role.name === "coder" && needsExecutionGuidelines(ctx.model) ? [EXECUTION_GUIDELINES] : [])]);
+      const tools = toolGuidance(o, [...WORK_GUIDELINES, OUTPUT_TO_FILE, ...(role.name === "coder" ? [EXECUTION_GUIDELINES] : [])]);
       o.customPrompt = subagentPrompt(role, name);
       o.sections = { ...(tools ? { tools } : {}), ...o.sections };
       const machines = parentMachines?.() ?? [];

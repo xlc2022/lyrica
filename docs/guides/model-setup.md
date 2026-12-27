@@ -203,7 +203,14 @@ and there is no fallback.
 - **Resend** asks the same model again.
 - **Try** with a model name shows when an applicable model on a different
   endpoint follows in the list.
-- A retry does not change your task lists.
+- If some images are ready, both retry options request only the missing
+  images. Each retry uses the current privacy settings and leaves your
+  task lists alone.
+
+If Codex returns a question instead of an image, answer it in chat.
+Lyrica waits for your reply before making another attempt. If a local
+model keeps omitting something you asked for, check its
+[negative prompt](host-library.md#check-what-an-image-model-avoids).
 
 **Photos of yourself.** To use a photo of yourself as a reference or as the
 image to edit, upload it to the thread. It goes to the same places as the
