@@ -1107,7 +1107,7 @@ async function fakeImages(page: Page) {
   const recipes = [
     { id: zi, name: "Z-Image Turbo", useFor: "both", state: "confirmed", ready: true, arch: "z-image", template: "z-image", does: ["create"], loras: [], takesLoras: ["comfy/loras/pixel-art.safetensors"], base: null, starter: "z-image-turbo",
       parts: [{ role: "diffusion", slot: null, file: parts[0]!.file, added: false }, { role: "text_encoder", slot: "qwen3", file: parts[1]!.file, added: false }, { role: "vae", slot: null, file: parts[2]!.file, added: false }],
-      defaults: { steps: 8, cfg: 1, width: 1024, height: 1024 } },
+      negativePrompt: { value: "boats", source: "starter" }, defaults: { steps: 8, cfg: 1, width: 1024, height: 1024 } },
     { id: qi, name: "Qwen-Image", useFor: "both", takesLoras: [], state: "proposed", ready: false, arch: "qwen-image", template: "qwen-image", does: ["create"], loras: [], base: null, starter: null, defaults: { steps: 30, cfg: 4 },
       parts: [{ role: "diffusion", slot: null, file: parts[5]!.file, added: false },
         { role: "vae", slot: null, file: null, added: false, missing: { source: "huggingface", repo: "Comfy-Org/Qwen-Image_ComfyUI", path: "split_files/vae/qwen_image_vae.safetensors", size: 0.25 * GB } }] },
@@ -1132,6 +1132,7 @@ async function fakeImages(page: Page) {
       const recipe = recipes.find((r) => path === `recipes/${r.id}`)!;
       const d = recipe.defaults as Record<string, unknown>;
       for (const [k, v] of Object.entries(body.change.defaults!)) if (v === null) delete d[k]; else d[k] = v;
+      if ("negativePrompt" in body.change.defaults!) recipe.negativePrompt = { value: String(d.negativePrompt), source: "recipe" };
       if ("editMegapixels" in recipe) recipe.editMegapixels = d.editMegapixels ?? 4;
     }
     const own = recipes.find((r) => path === `recipes/${r.id}`) as { loras: { file: string; strength: number }[] } | undefined;
@@ -2088,6 +2089,23 @@ test("Image models: groups by architecture with Role and Where; a recipe opens t
   await expect.poll(() => post(`recipes/${images.zi}`).at(-1)).toEqual({ do: "change", change: { op: "defaults", defaults: { cfg: 3.5 } } });
   await expect(block.locator(".copyhead")).toContainText("CFG 3.5");
   if (process.env.SCREENSHOTS) await block.screenshot({ path: `${process.env.SCREENSHOTS}/image-models-steps-${page.viewportSize()!.width}.png` });
+  const negative = block.locator(".recipe-negative");
+  await negative.locator("summary").click();
+  const field = negative.getByRole("textbox", { name: "Negative prompt" });
+  await expect(field).toHaveValue("boats");
+  await field.fill("trees");
+  await negative.getByRole("button", { name: "Cancel" }).click();
+  await expect(field).toHaveValue("boats");
+  await negative.getByRole("button", { name: "Clear" }).click();
+  await negative.getByRole("button", { name: "Save" }).click();
+  await expect.poll(() => post(`recipes/${images.zi}`).at(-1)).toEqual({ do: "change", change: { op: "defaults", defaults: { negativePrompt: "" } } });
+  await expect(negative.locator("summary")).toContainText("None");
+  await negative.locator("summary").click();
+  await expect(field).toHaveValue("");
+  await field.fill("trees");
+  await field.press("Escape");
+  await expect(field).toBeHidden();
+  await noHorizontalScroll(page);
   // The foot's controls share a baseline: each label beside its control, Use for level with Steps and "of 150", and the
   // actions level with each other (on one line with the settings when the block is wide enough, else on the next).
   const middle = async (l: Locator) => { const b = (await l.boundingBox())!; return b.y + b.height / 2; };

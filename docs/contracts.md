@@ -499,15 +499,15 @@ class Models {                                              // new Models(keyrin
   textModels(ctx): { id; label; local; vision; paid }[]    // listed chat models the agent may name; paid: metered Claude Console or a known nonzero price
   nextImageModel(ctx, action, need, afterEndpoint): Resolution | undefined // current task list; no probes; next eligible endpoint
   // Images (memory only; caller stores and records results)
-  image(ctx, request: ImageRequest, { signal?, beforeSend?: (resolution) => Promise<void> }?): Promise<{ images: GeneratedImage[]; resolution; stopped? }>
-  //   stopped: why a batch made one image at a time (Codex) ended short of its count; images holds those it made (ImagesCut)
+  image(ctx, request: ImageRequest, { signal?, beforeSend?: (resolution) => Promise<void> }?): Promise<{ images: GeneratedImage[]; resolution; stopped?; stopCode? }>
+  //   stopped and stopCode: message and code when a batch made one image at a time (Codex) ended short of its count; images holds those it made (ImagesCut)
   // ImageInput { bytes: Uint8Array; type: "image/png" | "image/jpeg" | "image/webp" }
   // ImageRequest: create { prompt, tier: "fast" | "quality", size?: { width, height } | aspectRatio?: "w:h" (a host keeps its recipe's area in that shape; a cloud model gets about 1 MP), count?, references?: ImageInput[], loras?: LoraAsk[], ...JobSettings }
   //   | edit { prompt, image: ImageInput, mask?: ImageInput, replace?: boolean, count?, references?: ImageInput[], loras?: LoraAsk[], ...JobSettings }
   //     count: 1 to MAX_IMAGE_COUNT (16), else "image count is 1 to 16"; a cloud provider's own `count` (OpenAI-compatible 10,
   //     ChatGPT 16) refuses more before sending ("this image endpoint makes at most <n> images a call")
   //     JobSettings { steps?: 1-150; cfg?: 0-30; seed?: 0 to MAX_SEED (2^48); sampler?, scheduler?: ComfyUI names; shift?: 0-20; guidance?: 0-30;
-  //     negativePrompt?: at most 4096 characters } (JOB_SETTINGS) replace the recipe's for this job only (validateSampling, samplingFields); need.sampling skips a cloud model
+  //     negativePrompt?: at most 4096 characters, "" clears, omitted inherits } (JOB_SETTINGS) replace the recipe's for this job only (validateSampling, samplingFields); need.sampling skips a cloud model
   //     ("this image provider does not take steps, CFG, a seed or other sampling settings"; setsJob), so only a model host gets them
   //     LoraAsk { name; strength: -4 to 4 } (at most MAX_LORAS, 4): need.loras skips a model that lacks one ("it takes no LoRAs",
   //     "it has no LoRA called …", and passedOver says so); the host gets the files matchLora finds in the offering's loras (its takesLoras)
@@ -521,6 +521,7 @@ class Models {                                              // new Models(keyrin
   // A chatgpt plan's only image offering is PLAN_IMAGE_MODEL ("chatgpt-images", recipe "ChatGPT Images"), made by codexImage.
   // Each adapter declares create/edit/mask/references/sizes/count and low/high tier mappings; upscale is host-only.
   // Content refusal throws HostRefused("image_refusal", fixed message; codexImage quotes Codex's declining reply) and stops fallback. Limits/outages fall back.
+  // image_no_output means the run succeeded but produced no file. It stops fallback and makes no policy claim.
   // Cloud useFor/image/edit are offerings.hand JSON in self.db (shared) or user.db (personal); no schema step.
   // beforeSend runs on every resolved attempt, including fallbacks, before any image or prompt is sent; a refusal stops the call.
   // Videos (memory only; caller stores and records results)
@@ -770,7 +771,8 @@ class Models {                                              // new Models(keyrin
   two are discovered, never inferred from a name or user edits.
   `PUT …/offerings/:id/settings` takes `{scope: "mine", values: {ablate: boolean | null}}`
   on supported host copies only. Null restores true. This preference
-  stays separate from sampling and shared serving settings.
+  stays separate from sampling and shared serving settings. Maya also
+  defaults to on when a client omits `ablate`. Explicit false wins.
   `ThreadSettings.ablate?` is `{value: boolean | null, default: boolean}`
   for a supported conversation model. `ThreadSettingsChange.ablate`
   accepts true, false or null. The runtime sends `ablate` on each
@@ -1446,8 +1448,8 @@ and nothing in the reply runs.
 Every thread gets the full persona and all its tools. A thread with a repository
 (`hasRepository(target, settings, clones)`, extension/src/code-repositories.ts: a
 worktree or clone, or a writable grant inside a Git work tree; `LyricaOptions.repository`
-and `ChecksOptions.repository`) also gets `repo_rules`, the coding guidelines and, on
-models but Claude, the execution guidelines as stable prompt text, and the repository
+and `ChecksOptions.repository`) also gets `repo_rules`, the coding and execution guidelines
+for every model as stable prompt text, and the repository
 status once per turn. Its model task is always `chat`.
 
 The extension is created with a `ThreadContext`:
@@ -1828,7 +1830,7 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(window?
     model's own for that job, only a model host takes them (`need.sampling`
     passes over a cloud model), and an image's result says `Made with <model> on
     <host> at <n> steps, CFG <x>, <sampler>/<scheduler>, shift <x>, guidance <x>, a negative prompt`
-    for those set (never the negative prompt's words), leaving out those the host's answer names in `unused`
+    for those set (`negative prompt cleared` for an empty string, never the text), leaving out those the host names in `unused`
     (its workflow takes no input for them), which it names instead: `This model takes no <setting>, so it was left out.`
     A clip's result says the same of its `unused`. Upscale and upscale_video take optional
     `colorMatch` and `seed` (at most `MAX_UPSCALE_SEED`). Every result names the seeds the host answered
@@ -1872,12 +1874,14 @@ interface ContextMeter { report(): ContextInfo | undefined; contextLines(window?
     and read back with each page of it on lyricad's one thread; a clip's first frame likewise. One that can't be fitted is a line naming it instead. Then path text and “Made with <model> on <host or endpoint name>” (with the steps and CFG asked for, and the seeds),
     then “With LoRA <name> (<strength>), …” for the LoRAs a host job applied (the recipe's own, then the call's),
     with a note when a named model matched none and `Passed over first: …` when it fell back.
-    A content refusal returns `isError: true` with the refusal's message
-    (fixed, or Codex's quoted reply) and details
-    `{ imageRefusal: { code: "image_refusal", offeringId, endpointId } }`;
-    stored tool markers and live `tool_end` carry `imageRefusal`. Later
-    image calls in the same turn throw `REFUSED_THIS_TURN` before resolving
-    a model; explicit retries (`executeImage`) are not affected.
+    A refusal before any results returns `isError: true`. Stored tool markers
+    and live `tool_end` carry `imageRefusal: { code: "image_refusal", offeringId,
+    endpointId, remaining? }`. A partial batch returns the successful image
+    part together with the number remaining. Resend and Try request only
+    that number. An inconclusive successful run without an image carries `imageNoOutput`
+    instead. In either case, later create and edit calls in the same turn
+    throw `REFUSED_THIS_TURN` before resolution. Other actions and explicit
+    retries remain available.
     `GET …/threads/:pool/:threadId/image-calls/:toolCallId` returns
     `{ canEdit, userMessage?: { n, text }, next?: { offeringId, label } }`
     for a stored refusal, under the current routing.

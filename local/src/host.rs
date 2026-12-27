@@ -737,6 +737,10 @@ mod tests {
                     json!({ "error": { "code": "invalid", "message": "upscale takes an image and no prompt" } }).to_string().into_bytes(),
                 )
             } else if line.starts_with("POST /host/v1/images/") {
+                let req: serde_json::Value = serde_json::from_slice(body).unwrap();
+                if req["recipe"] == "clear-negative" {
+                    assert_eq!(req["negativePrompt"], "");
+                }
                 let mut png = Vec::new();
                 let img = image::RgbImage::from_fn(96, 64, |x, y| image::Rgb([(x * 2) as u8, (y * 3) as u8, 160]));
                 img.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
@@ -901,6 +905,12 @@ mod tests {
         assert!(store.read_file(&out.images[0]).unwrap().starts_with(b"\x89PNG"));
         let refused = tools.call("image", r#"{"action":"create","prompt":"a cat"}"#, &|_| {}).await.err().unwrap();
         assert!(refused.to_string().contains("Fast images"), "{refused}");
+        let mut tools = tools;
+        let mut recipe = tools.image_upscale.clone().unwrap();
+        recipe.model = "clear-negative".into();
+        tools.fast_images = Some(recipe);
+        let made = tools.call("image", r#"{"action":"create","prompt":"a garden","negativePrompt":""}"#, &|_| {}).await.unwrap();
+        assert_eq!(made.images.len(), 1);
     }
 
     /// Read aloud asks for each piece in its language's voice, as PCM.

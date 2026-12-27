@@ -30,8 +30,13 @@ case "$1 $2" in
     echo '{"type":"thread.started"}'
     # Codex opens its databases whatever --ephemeral says.
     echo x > "$CODEX_HOME/memories_1.sqlite"; echo x > "$CODEX_HOME/logs_2.sqlite-wal"
-    if [ -f "$bin/declines" ]; then
-      echo '{"type":"item.completed","item":{"type":"agent_message","text":"I can'"'"'t make that image:\\n  it shows a real person."}}'
+    if [ -f "$bin/asks" ]; then
+      echo '{"type":"item.completed","item":{"type":"agent_message","text":"Which garden?"}}'
+    elif [ -f "$bin/policy" ]; then
+      echo '{"type":"turn.failed","error":{"code":"content_policy_violation"}}'
+      exit 1
+    elif [ -f "$bin/declines" ]; then
+      echo '{"type":"item.completed","item":{"type":"agent_message","text":"image_refusal: I can'"'"'t make that image:\\n  it shows a real person."}}'
     elif [ -f "$bin/silent" ]; then
       :
     elif [ -f "$bin/unreported" ]; then
@@ -101,6 +106,7 @@ describe("ChatGPT Images through the user's own Codex (principles 1 and 2)", () 
     for (const f of CODEX_DISABLED.filter((f) => f !== "view_image")) expect(args[args.indexOf(f) - 1]).toBe("--disable");
     expect(args).not.toContain("view_image");
     expect(args.join(" ")).not.toContain("A garden");
+    expect(readFileSync(join(bin, "stdin"), "utf8")).toContain("image_refusal:");
     expect(readFileSync(join(bin, "stdin"), "utf8")).toMatch(/Generate one image[\s\S]*portrait[\s\S]*Prompt:\nA garden$/);
     await codexImage(box, { action: "edit", prompt: "Add flowers", image: { bytes: png, type: "image/png" }, references: [{ bytes: png, type: "image/jpeg" }] });
     expect(readFileSync(join(bin, "inputs"), "utf8").split("\n").filter(Boolean)).toEqual(["input-0.png", "input-1.jpg"]);
@@ -177,12 +183,14 @@ describe("ChatGPT Images through the user's own Codex (principles 1 and 2)", () 
     // Codex gets none of the daemon's environment, so the stand-in reads its failure from a file.
     writeFileSync(join(bin, "fail"), "You've hit your usage limit");
     await expect(codexImage(box, { action: "create", prompt: "A garden", tier: "fast" })).rejects.toMatchObject({ code: "unavailable", message: "Codex reached its usage limit." });
+    writeFileSync(join(bin, "fail"), "connection refused");
+    await expect(codexImage(box, { action: "create", prompt: "A garden", tier: "fast" })).rejects.toMatchObject({ code: "unavailable" });
     writeFileSync(join(bin, "fail"), "boom");
     await expect(codexImage(box, { action: "create", prompt: "A garden", tier: "fast" })).rejects.toMatchObject({ message: "Codex couldn't make the image." });
     await expect(codexImage(box, { action: "edit", prompt: "x", image: { bytes: png, type: "image/png" }, mask: { bytes: png, type: "image/png" } })).rejects.toMatchObject({ code: "unsupported" });
     rmSync(join(bin, "fail"));
     writeFileSync(join(bin, "silent"), "");
-    await expect(codexImage(box, { action: "create", prompt: "A garden", tier: "fast" })).rejects.toMatchObject({ code: "unavailable", message: "Codex returned no image." });
+    await expect(codexImage(box, { action: "create", prompt: "A garden", tier: "fast" })).rejects.toMatchObject({ code: "image_no_output", message: "Codex returned no image." });
   });
 
   it("keeps the images already made when a later run of a batch fails, and says why it stopped", async () => {
@@ -203,6 +211,13 @@ describe("ChatGPT Images through the user's own Codex (principles 1 and 2)", () 
 
   it("passes on Codex's reason when it declines, as a refusal, and keeps it out of the journal", async () => {
     writeFileSync(join(home, "auth.json"), "{}");
+    writeFileSync(join(bin, "asks"), "");
+    await expect(codexImage(box, { action: "create", prompt: "A garden", tier: "fast" })).rejects.toMatchObject({
+      code: "image_no_output", message: expect.stringContaining("Which garden?") });
+    rmSync(join(bin, "asks"));
+    writeFileSync(join(bin, "policy"), "");
+    await expect(codexImage(box, { action: "create", prompt: "A garden", tier: "fast" })).rejects.toMatchObject({ code: "image_refusal" });
+    rmSync(join(bin, "policy"));
     writeFileSync(join(bin, "declines"), "");
     const lines: string[] = [];
     await expect(codexImage({ ...box, log: (l) => lines.push(l) }, { action: "create", prompt: "A garden", tier: "fast" })).rejects.toMatchObject({

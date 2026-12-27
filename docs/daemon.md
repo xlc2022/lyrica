@@ -1127,7 +1127,9 @@ label and `tier` is present for create. A `pick` adds `picked: true` with an
 empty `model` (docs/workspace.md, "Rejected attempts"). The image tool asks nothing.
 
 Content refusals carry fixed `imageRefusal` metadata on stored tool markers
-and live `tool_end`. `GET …/image-calls/:toolCallId` returns current retry
+and live `tool_end`. When part of a batch succeeded, the marker keeps
+the image part and `remaining` tells retries how many are still missing.
+`GET …/image-calls/:toolCallId` returns current retry
 choices and the source user message; `POST { next?: boolean }` retries the
 stored image call, on its original model or the next eligible endpoint
 (a model the call named counts as first in that list, and a retry runs on

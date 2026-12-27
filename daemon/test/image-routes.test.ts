@@ -113,7 +113,7 @@ describe("image routes (principles 1 and 2)", () => {
       });
       models.setColumnTask(actor.id, "private", "image.create", refs.map(r => r.ref));
       const view = d.services!.memory.openThreadView(actor.id, "private");
-      const args = { action: "create", prompt: "A garden", tier: "quality" };
+      const args = { action: "create", prompt: "A garden", tier: "quality", count: 4 };
       let parentId: string | null = null;
       const append = (piId: string, role: string, message: unknown) => {
         view.own.appendEntry(thread.id, { piId, role, text: "", data: { type: "message", id: piId, parentId, timestamp: new Date().toISOString(), message } });
@@ -123,7 +123,7 @@ describe("image routes (principles 1 and 2)", () => {
       append("assistant", "assistant", { role: "assistant", content: [{ type: "toolCall", id: "refused", name: "image", arguments: args }] });
       append("result", "toolResult", { role: "toolResult", toolCallId: "refused", toolName: "image", isError: true,
         content: [{ type: "text", text: "Image generation was refused (image_refusal)." }],
-        details: { imageRefusal: { code: "image_refusal", offeringId: refs[0]!.ref.offeringId, endpointId: refs[0]!.ep.id } } });
+        details: { imageRefusal: { code: "image_refusal", offeringId: refs[0]!.ref.offeringId, endpointId: refs[0]!.ep.id, remaining: 2 } } });
       const path = `/api/u/${actor.id}/threads/private/${encodeURIComponent(thread.id)}/image-calls/refused`;
       expect((await call("GET", path)).value).toMatchObject({ canEdit: true, userMessage: { text: "Make a garden." }, next: { offeringId: refs[2]!.ref.offeringId } });
       expect((await call("GET", path, rt.sam.id)).status).toBe(401);
@@ -131,7 +131,9 @@ describe("image routes (principles 1 and 2)", () => {
       append("later", "user", { role: "user", content: "Another message." });
       expect((await call("GET", path)).value).toMatchObject({ canEdit: false });
       const sent: string[] = [];
-      vi.spyOn(models, "fetchFor").mockReturnValue((async (url: string) => {
+      const counts: number[] = [];
+      vi.spyOn(models, "fetchFor").mockReturnValue((async (url: string, init: RequestInit) => {
+        counts.push(JSON.parse(String(init.body)).n);
         sent.push(new URL(url).hostname);
         if (url.includes("first.example")) return Response.json({ error: { code: "content_policy_violation", message: "synthetic provider prose" } }, { status: 400 });
         return Response.json({ data: [{ b64_json: png.toString("base64") }] });
@@ -145,6 +147,7 @@ describe("image routes (principles 1 and 2)", () => {
       expect((await call("GET", retriedPath)).value).toMatchObject({ canEdit: false, userMessage: { text: "Make a garden." } });
       expect((await call("POST", retriedPath, actor.id, { next: true })).status).toBe(200);
       expect(sent).toEqual(["first.example", "second.example"]);
+      expect(counts).toEqual([2, 2]);
       const after = (await call("GET", `/api/u/${actor.id}/threads/private/${encodeURIComponent(thread.id)}/messages`)).value;
       expect(after).toMatchObject({ messages: expect.arrayContaining([expect.objectContaining({ parts: expect.arrayContaining([expect.objectContaining({ type: "image", model: "second/art" })]) })]) });
       const restored = SessionManager.inMemory(rt.home, undefined, view.own.loadEntries(thread.id) as never).buildSessionContext();

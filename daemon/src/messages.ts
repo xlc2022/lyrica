@@ -69,7 +69,8 @@ export function rootPart(tool: string, details: unknown): RootStep | undefined {
 export function imageRefusal(tool: string, details: unknown): import("./api.ts").ImageRefusal | undefined {
   const r = (details as { imageRefusal?: import("./api.ts").ImageRefusal } | undefined)?.imageRefusal;
   return tool === "image" && r?.code === "image_refusal" && typeof r.offeringId === "string" && typeof r.endpointId === "string"
-    ? { code: r.code, offeringId: r.offeringId, endpointId: r.endpointId } : undefined;
+    ? { code: r.code, offeringId: r.offeringId, endpointId: r.endpointId,
+      ...(typeof r.remaining === "number" && Number.isInteger(r.remaining) && r.remaining > 0 ? { remaining: r.remaining } : {}) } : undefined;
 }
 
 /** A subagent the thread started, from its run's records: a background run's result names only the run. */

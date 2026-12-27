@@ -285,7 +285,8 @@ model and its companion files. See [Maya starters](guides/host-library.md#set-up
 The host controls vision and drafting at load time. Only a copy that
 reports `capabilities.ablate` gets an `ablate` field on chat requests.
 A thread choice wins over the user's preference for that copy. The
-default is on. An unsupported copy ignores the thread choice.
+default is on, including at the server when a client omits the field.
+An unsupported copy ignores the thread choice.
 
 ### Waiting for the GPU
 
@@ -1291,7 +1292,9 @@ Hosts are called through their paired fetch at
 
 - The size, the count and the own settings of a job are sent only when they
   are supplied. The settings are `JobSettings`: steps, CFG, seed, sampler,
-  scheduler, shift, guidance and negative prompt. For an upscale they are
+  scheduler, shift, guidance and negative prompt. An omitted negative
+  prompt inherits the recipe, an empty string clears it for the job, and
+  other text replaces it. For an upscale they are
   colour matching and seed.
 - Qwen-Image 2.1 caps unmasked edits at the host recipe's **Edit resolution
   limit** (1 to 4 MP, default 4). It applies to every client. Reference
@@ -1420,10 +1423,10 @@ instructions.
 |---|---|
 | Signed out | `invalid`, which names Settings → Codex. |
 | Its usage limit | `unavailable`. |
-| A refusal | `image_refusal`. |
-| Other failures | `unavailable`. |
-| A run that completes with a reply in words and no image | Codex declined: an `image_refusal` that quotes its reply on one line, a maximum of 300 characters ("Codex made no image (image_refusal). It said: …"). The quote is only in the tool result, never in the journal. |
-| A run with neither | "Codex returned no image." (`unavailable`). |
+| A refusal code in an error event or a final answer beginning with the requested `image_refusal:` status | `image_refusal`. |
+| Other failures, including connection refused | `unavailable`. |
+| A successful run with words alone and no explicit policy decision | `image_no_output`. The tool quotes the answer so the user can respond. No automatic fallback. |
+| A successful exit with neither text nor an image | "Codex returned no image." (`image_no_output`). |
 
 **Sign-in and install.**
 
@@ -1448,7 +1451,7 @@ have it (`planImages`). This reads no network.
 
 **Count.** Count runs Codex one time for each image (a maximum of 16). A
 run after the first that fails (a usage limit, a refusal) keeps the images
-that were already made. The call returns them with `stopped`, and the tool
+that were already made. The call returns them with `stopped` and `stopCode`, and the tool
 result says "Made <n> of <count>: <why>".
 
 **Masks.** Edits without a mask are supported. Masked edits skip it before
@@ -1459,12 +1462,13 @@ anything is sent and continue down the list.
 - Grok images are not supported. Upscale stays host-only.
 - Returned PNGs lose text, EXIF and other metadata.
 - Provider errors use fixed messages and codes, never provider prose. The
-  one exception is the reply of Codex when it declines. Codex is the own
-  agent of the user, and its reason is what they need.
+  exception is the final reply from the user's own Codex when it returns
+  a question or a reason marked with `image_refusal:`. The tool quotes up to 300 characters on one line.
+  The journal records event types only.
 - `image_refusal` identifies a content refusal and stops fallback. Outages
   and limits still try the next eligible model.
 - The tool keeps fixed `imageRefusal` details (code, offering ID and
-  endpoint ID) for the message marker.
+  endpoint ID and, for a partial batch, the count remaining) for the marker.
 - `nextImageModel` reads the current task list without a probe. After the
   refused endpoint, it skips the other models of that endpoint, models that
   are not applicable or not available, cloud models in restricted
@@ -1537,11 +1541,12 @@ model can accept fails with the `NoModel` reasons of the router and `To
 change an image, use edit with it as image.` The cause is that a create
 with only a reference is frequently an intended edit.
 
-**After a refusal.** After a refusal, the tool runs no more image calls for
-the remainder of the turn (it resets on the `agent_start` of Pi). It
-answers each with `REFUSED_THIS_TURN`. Thus a model cannot write the prompt
-again and use more of a plan on what was declined a moment before. The
-Resend and Try of the message still operate.
+**After a refusal.** The agent cannot spend another create or edit
+attempt in the same turn. The same limit applies when Codex exits
+successfully without an image. The next `agent_start` clears the limit. Picking,
+rejecting, cleanup, reading, translating, upscaling and clip actions
+remain available. Only an actual refusal offers Resend and Try. Both
+request just the unfinished images and check the current privacy rules.
 
 The owner-checked file API of the daemon is documented in
 [daemon.md](daemon.md#images). Endpoint setup is in

@@ -80,8 +80,8 @@ the model server cuts short is cut short too.
 
 On a model with `capabilities.ablate: true`, `POST /v1/chat/completions`
 accepts `ablate` (boolean). It applies the model's refusal direction to
-that request at its published strength. The server leaves ablation off
-when omitted. Lyrica and Lyrica Local send the thread's choice or the
+that request at its published strength. The server enables ablation
+when omitted. Send `false` to turn it off for a request. Lyrica and Lyrica Local send the thread's choice or the
 user's default for this copy (initially true). Other models receive no
 `ablate` field from the clients.
 
@@ -1711,10 +1711,17 @@ body may be up to 2 MB. Not on a host using stable-diffusion.cpp.
   revision, saved, by, name }] }`, newest first; `GET …/revisions/<n>` → `{
   revision, workflow, video, name, layout }`; `POST …/revisions/<n>/restore`
   `{ by? }` → as PUT, that revision (and its layout) saved as a new one.
+- A recipe that accepts a negative prompt reports `negativePrompt` with
+  `value` (the effective text) and `source`. The source is `starter` if the
+  saved value matches the associated starter, `recipe` for other saved
+  values, or `workflow` when the recipe has no value. The fallback is
+  empty. An absent field means the workflow offers no adjustable input.
+  Save `defaults.negativePrompt` through the usual `defaults` operation.
+  Sending `""` clears it, while `null` removes the recipe override.
 - A recipe on a custom workflow lists `custom: true` and `workflowBase`
   (the built-in template it was made from, or null for an import; null on
   a built-in's own recipe). Every recipe lists `unbound`: those of its defaults `steps`,
-  `cfg`, `guidance`, `sampler`, `scheduler` and `shift` that no input of
+  `cfg`, `guidance`, `sampler`, `scheduler`, `shift` and `negativePrompt` that no input of
   its workflow takes (the input was set to a fixed value, or a built-in has
   none, as SDXL has no shift), so no job uses
   them. One whose workflow needs node types ComfyUI
@@ -1810,7 +1817,7 @@ All three answer `{ "images": [{ "png": "<base64>", "width": 1024,
 `loras`, only when the job applied any, is the LoRAs it chained onto the
 model, the recipe's own and then the request's, at the strengths used.
 `unused`, only when there are any, names the settings the request set
-(`steps`, `cfg`, `sampler`, `scheduler`, `shift`, `guidance`) that its
+(`steps`, `cfg`, `sampler`, `scheduler`, `shift`, `guidance`, `negativePrompt`) that its
 workflow takes no input for, or stable-diffusion.cpp doesn't use for it
 (a `shift` or `guidance` on SDXL), or that the recipe's own `sigmas`
 replace (Qwen-Image 2.1 Turbo's `steps` and `scheduler`): the job ran
@@ -1838,7 +1845,8 @@ the action is `invalid`.
   ```
 
   Only `recipe` and `prompt` are required; the rest fall back to the
-  recipe's defaults. `count` is 1 to 16, or only 1 for a template or
+  recipe's defaults. Set `negativePrompt` to an empty string to clear it
+  for this job or to text to replace it. `count` is 1 to 16, or only 1 for a template or
   custom workflow without `$count`, which makes one image at a time
   (P-H3-Image's and MiniMax-H3-Image's). `width` and `height` are multiples
   of 16 from 256 to 2048, or to the template's `maxSide` (P-H3-Image's is

@@ -313,6 +313,11 @@ Strong subagents list; a thread keeps its own Conversation model and the
 complete persona. Permissions, review requirements and the private/cloud
 boundary stay in force.
 
+The coding thread and its coder use tools to verify facts and results
+regardless of model. When changing a prompt, a starter or a tool limit,
+record the product reason, affected requests and user controls. Keep
+provider rules specific to their source (AGENTS.md, principle 6).
+
 ## Truthful stopping and continuation
 
 Do actionable work before the final reply: it ends the turn, not starts a

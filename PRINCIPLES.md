@@ -113,6 +113,10 @@ text is written (WAKE, recall, sleep). Bookkeeping adds nothing to it.
 The persona of Lyrica asks for initiative and independent judgment. Thus
 the harness must not treat the agent as an adversary.
 
+- Make behavioral limits reviewable. A rule that changes what an agent
+  will attempt needs a product reason, a defined scope and a visible
+  effect. A model's preferences belong to that model. Document the
+  source and scope of defaults that change a user's request.
 - The agent writes memories without a question each time. The user reviews
   them later in the memory browser.
 - Confirmation is necessary only in two cases: changes to the core persona

@@ -349,7 +349,8 @@ it.
   the context for the available memory and the number of parallel chats.
   `backends.ts` checks Maya's reported context against the requested
   length before releasing a queued chat. Clients apply refusal ablation
-  per request on copies that advertise it.
+  per request on copies that advertise it. Maya enables it by default
+  when the direction is loaded and a client omits the choice.
 
 ### Strata
 

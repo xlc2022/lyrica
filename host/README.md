@@ -473,8 +473,8 @@ vision projector.
   same files, GPUs and engine arguments. A failed calibration turns off
   drafting for that load. **On** and **Off** skip calibration.
 - Each starter includes a matching refusal direction. The two full GLM
-  variants share one. Lyrica and Lyrica Local enable ablation per request
-  by default. See [Maya settings and upgrades](../docs/guides/host-library.md#set-up-a-maya-model).
+  variants share one. Maya, Lyrica and Lyrica Local default to ablation
+  on. A request can turn it off. See [Maya settings and upgrades](../docs/guides/host-library.md#set-up-a-maya-model).
 - Lyrica and the dashboard name its server "Maya".
 - Maya plans its own system RAM (locked, `memlock` unlimited). The host's
   System RAM allowance does not limit it.
@@ -1363,8 +1363,9 @@ a maximum of three references (`flux3-klein` template, ComfyUI only).
 
 - **RealVisXL V5.0** is a photoreal fine-tune of SDXL. Its fp16 file is
   approximately 6.9 GB, on Hugging Face with CreativeML Open RAIL++-M, the
-  own licence of SDXL. It uses the negative prompt and the 50 steps of
-  dpmpp_2m karras of its card, and CFG 5. It is better than base SDXL at
+  own licence of SDXL. It uses CFG 5 and the card's 50 steps of
+  dpmpp_2m karras. Its negative prompt keeps the anatomy terms and leaves
+  facial expression and symmetry to the prompt. It is better than base SDXL at
   photos and runs on the two backends.
 - **Juggernaut XL v9** (approximately 7.1 GB, CreativeML Open RAIL-M) is
   the other, glossier photoreal SDXL. Its makers ask for a licence before

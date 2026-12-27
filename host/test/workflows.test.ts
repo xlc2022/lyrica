@@ -421,7 +421,12 @@ describe("the workflow API", () => {
     const proposed = (await s.api("/host/v1/recipes?state=proposed")).body.recipes;
     const sdxl = proposed.find((r: { arch: string }) => r.arch === "sdxl");
     await s.api(`/host/v1/recipes/${sdxl.id}/confirm`, { body: {} });
-    // No starter gave it settings: steps of its own, for the check below that a fixed value leaves them no input.
+    // A template match alone must not copy exclusions from a different checkpoint.
+    expect(sdxl.negativePrompt).toEqual({ value: "", source: "workflow" });
+    const negative = async (value: string) => (await s.api(`/host/v1/recipes/${sdxl.id}`, {
+      method: "PATCH", body: { op: "defaults", defaults: { negativePrompt: value } } })).body.negativePrompt;
+    expect(await negative("boats")).toEqual({ value: "boats", source: "recipe" });
+    expect(await negative("")).toEqual({ value: "", source: "recipe" });
     await s.api(`/host/v1/recipes/${sdxl.id}`, { method: "PATCH", body: { op: "defaults", defaults: { steps: 4 } } });
     // Read: the built-in as it ships.
     const shipped = await s.api(`/host/v1/recipes/${sdxl.id}/workflow`, { method: "GET" });

@@ -255,6 +255,14 @@ describe("MOSS-Image parts", () => {
     expect(b.ready(edit, new Set(parts.map((p) => p.file)))).toBe(true);
     expect(b.ready(create, new Set(parts.map((p) => p.file)))).toBe(true);
     const job = fill(TEMPLATES.get("moss-image-edit")!, present(edit, new Set(parts.map((p) => p.file))), [], { prompt: "x", negativePrompt: "", seed: 1, steps: 30, cfg: 4, sampler: "euler", scheduler: "normal", count: 1, image: "in.png" });
+    const inherited = fill(TEMPLATES.get("moss-image-edit")!, present(edit, new Set(parts.map(p => p.file))), [],
+      { ...edit.defaults, prompt: "A garden", seed: 1, count: 1, image: "in.png" });
+    expect(b.describe(edit, new Set(files.keys()))).toMatchObject({
+      negativePrompt: { value: inherited.neg!.inputs.prompt, source: "starter" },
+    });
+    expect(inherited.neg!.inputs.prompt).toBe(edit.defaults.negativePrompt);
+    expect(inherited.neg!.inputs.prompt).not.toMatch(/nsfw/i);
+    expect(job.neg!.inputs.prompt).toBe("");
     expect(job.lora_edit!.inputs).toMatchObject({ lora_name: "moss_image_edit_lora_rank_64_bf16.safetensors" });
     expect(job.skip!.inputs.model).toEqual(["lora_edit", 0]);
     expect(create.parts.some((p) => p.role === "lora")).toBe(false);

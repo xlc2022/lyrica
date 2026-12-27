@@ -2178,6 +2178,12 @@ ul.choices { list-style: none; margin: 0; padding: 0; }
 .arch-partlist .role { width: 100px; flex: none; color: var(--muted); }
 .arch-partlist code { overflow-wrap: anywhere; min-width: 0; }
 /* The foot: settings (Use for, Steps) at the left, actions (Add part, Edit workflow, Delete model…) at the right, every control on one baseline, 36 px tall (docs/ux.md §3; the tap height on touch); on a narrow block the actions take the next line. */
+.recipe-negative { padding: 0 12px; border-top: 1px solid var(--line); font-size: 13px; min-width: 0; }
+.recipe-negative summary { cursor: pointer; padding: 10px 0; }
+.recipe-negative summary span { margin-left: 6px; }
+.recipe-negative textarea { width: 100%; resize: vertical; }
+.recipe-negative p { overflow-wrap: anywhere; white-space: pre-wrap; margin: 0 0 10px; }
+.recipe-negative .actions { justify-content: flex-end; margin: 4px 0 8px; }
 .copyfoot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; align-items: center; padding: 8px 12px; border-top: 1px solid var(--line); }
 .copyfoot-settings, .copyfoot-actions { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; min-width: 0; }
 .copyfoot-actions { margin-left: auto; gap: 6px; }
@@ -2201,6 +2207,7 @@ ul.choices { list-style: none; margin: 0; padding: 0; }
   .list[data-selecting] .rvrow > .actions { display: none; }
 }
 @media (pointer: coarse) {
+  .recipe-negative summary { min-height: 44px; }
   .copyblock .seg button, .copyblock button.sm, .copyfoot a.sm, .copyfoot .field.steps input, .rvrow button.sm, .review-bar button.sm, .add-part .seg button, .img-filters .seg button, .partrow select { min-height: 44px; }
   /* A link inside a line keeps the line's height; its target reaches past it. */
   .prow .cap button.link { display: inline-flex; min-height: 44px; align-items: center; margin-block: -14px; vertical-align: middle; }

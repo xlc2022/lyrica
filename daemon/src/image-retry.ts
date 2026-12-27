@@ -47,5 +47,6 @@ export async function imageRetryOptions(models: Models, workspace: Workspace, vi
   const options: ImageRetryOptions = { canEdit: !!user && user.n === last?.n,
     ...(user ? { userMessage: { n: user.n, text: user.parts.filter(p => p.type === "text").map(p => p.text).join("") } } : {}),
     ...(next ? { next: { offeringId: next.offering.id, label: next.label } } : {}) };
-  return { options, args, refusal, routing, need };
+  const count = refusal.remaining;
+  return { options, args: count && count < (args.count ?? 1) ? { ...args, count } : args, refusal, routing, need };
 }

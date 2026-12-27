@@ -115,7 +115,7 @@ export interface Continuation {
 export type Values = Record<string, string | number>;
 
 /** The settings a recipe's caption and card show: on a custom workflow one may have no input bound to it. */
-const SETTINGS = ["steps", "cfg", "guidance", "sampler", "scheduler", "shift"];
+export const JOB_SETTINGS = ["steps", "cfg", "guidance", "sampler", "scheduler", "shift", "negativePrompt"];
 
 /**
  * Those of a recipe's settings that none of the template's workflows use, as a blank (`$cfg`) or to keep a node
@@ -135,11 +135,8 @@ export function unboundSettings(t: Template, defaults: Record<string, unknown>, 
       if (n._unless) used.add(n._unless);
     }
   }
-  return SETTINGS.filter((k) => defaults[k] !== undefined && !used.has(k));
+  return JOB_SETTINGS.filter((k) => defaults[k] !== undefined && !used.has(k));
 }
-
-/** The sampling settings a job may set in place of its recipe's: a job's answer names those its workflow takes no input for. */
-export const JOB_SETTINGS = ["steps", "cfg", "sampler", "scheduler", "shift", "guidance"];
 
 /** A LoRA applied to the model, with its part's slot (`high`, `low`) when it was made for one expert. */
 export interface Lora { file: string; strength: number; slot?: string | null }

@@ -6,14 +6,5 @@ Keep diffs small and focused on the task: put screenshots, logs and other check 
 Check what the request literally asked for (a single-file page opened from disk with no network, say); report which check ran, what it showed and what remains unchecked: a check that failed, never ran or ran before your last change isn't done.`;
 export const CODING_GUIDELINE = "For a coding job outside a project chat, code in this thread: start a child thread for it only if the user asks for one, and delegate a small change on the side to the coder role. "
   + "Requested code children get their own worktrees and branches; keep the base and merge their branches here, starting a merge thread only if the user asks for one.";
-/**
- * Execution rules for models that answer from memory or fill in results they didn't get
- * (seen on the local models in the coding runs; hermes-agent gives its open-weight and GPT models the same).
- * Claude models don't need them, so they don't pay for them.
- */
 export const EXECUTION_GUIDELINES = `Read file contents, git state, test results, dates and sums with a tool, never from memory.
 If a tool, install or check fails and blocks the real path, say so and try another way; never write output, data or results you didn't get.`;
-/** Whether a model gets EXECUTION_GUIDELINES: every model but Claude, by its ID or name. */
-export function needsExecutionGuidelines(model: { id?: string; name?: string } | undefined): boolean {
-  return !/claude/i.test(`${model?.id ?? ""} ${model?.name ?? ""}`);
-}

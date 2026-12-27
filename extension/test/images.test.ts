@@ -94,6 +94,17 @@ describe("image tool results (principles 1 and 4)", () => {
     const out = await s.run({ action: "create", prompt: "A garden", count: 4 });
     expect((out.content as { type: string; text?: string }[]).find(c => c.type === "text")!.text!).toMatch(/^Made with gpt-image-1 on openai\. Made 1 of 4: Codex reached its usage limit\. Saved /);
   });
+  it("preserves successful images and marks only the missing ones for retry", async () => {
+    const s = await setup();
+    const image = s.models.image.bind(s.models);
+    vi.spyOn(s.models, "image").mockImplementationOnce(async (...a) => {
+      const out = await image(...a);
+      return { ...out, images: out.images.slice(0, 1), stopCode: "image_refusal", stopped: "Image generation was refused." };
+    });
+    const result = await s.run({ action: "create", prompt: "A garden", count: 4 });
+    expect(result.details).toMatchObject({ image: { type: "image" }, imageRefusal: { code: "image_refusal", remaining: 3 } });
+    await expect(s.tool.execute("repeat", edit, undefined, undefined, noUI)).rejects.toThrow(/stopped/);
+  });
   it("runs a model on several hosts on the one they named, lists its hosts in the tool, and stops when the host matches none", async () => {
     const s = await setup(), plain = await s.host("plain");
     s.models.setColumnTask(s.ada.id, "general", "image.fast", [s.workstation.ref, plain.ref]);
@@ -161,6 +172,9 @@ describe("image tool results (principles 1 and 4)", () => {
     await s.run({ action: "create", prompt: "A lake", sampler: "euler", scheduler: "beta", shift: 3.5, negativePrompt: "boats" }).then(r =>
       expect((r.content as { type: string; text?: string }[]).find(c => c.type === "text")!.text).toMatch(/^Made with Art on workstation at euler\/beta, shift 3\.5, a negative prompt\. /));
     expect(s.workstation.server.images.at(-1)!.body).toEqual({ recipe: "art", prompt: "A lake", sampler: "euler", scheduler: "beta", shift: 3.5, negativePrompt: "boats" });
+    const cleared = await s.run({ action: "create", prompt: "A lake", negativePrompt: "" });
+    expect(s.workstation.server.images.at(-1)!.body).toEqual({ recipe: "art", prompt: "A lake", negativePrompt: "" });
+    expect(cleared.content).toContainEqual({ type: "text", text: expect.stringContaining("negative prompt cleared") });
     // A setting the host says the model's workflow takes no input for isn't claimed: the result says it was left out.
     await s.run({ action: "create", prompt: "A lake", shift: 2, guidance: 4 }).then(r =>
       expect((r.content as { type: string; text?: string }[]).find(c => c.type === "text")!.text).toMatch(/^Made with Art on workstation at shift 2\. This model takes no guidance, so it was left out\. Seed 42\. /));
@@ -175,6 +189,18 @@ describe("image tool results (principles 1 and 4)", () => {
     expect(s.workstation.server.videos).toEqual([{ recipe: "clip", prompt: "A fox", cfg: 3, seed: 7 }]);
     await expect(s.run({ action: "create", prompt: "A garden", cfg: 31 })).rejects.toThrow();
     await expect(s.run({ action: "create", prompt: "A garden", seed: 1.5 })).rejects.toThrow();
+  });
+
+  it("can use a cloud result in a local-only edit without sending the edit back to the cloud", async () => {
+    const s = await setup();
+    const made = await s.run({ action: "create", prompt: "A garden" });
+    const image = (made.details as { image: { paths: string[] } }).image.paths[0]!;
+    expect(s.heard).toHaveLength(1);
+    s.models.setColumnTask(s.ada.id, "general", "image.edit", [s.ref, s.workstation.ref]);
+    s.context({ localOnly: true });
+    await s.run({ action: "edit", image, instruction: "Add flowers" });
+    expect(s.workstation.server.images[0]!.body).toMatchObject({ image: png.toString("base64"), prompt: "Add flowers" });
+    expect(s.heard).toHaveLength(1);
   });
 
   it("stores PNGs under the thread's images/ and returns image content and path/model/tier details", async () => {
@@ -456,7 +482,7 @@ describe("image tool results (principles 1 and 4)", () => {
   });
 });
 
-it("runs no image call after a refusal for the rest of the turn, passing the refusal's reason on", async () => {
+it("stops creation and editing after a refusal until the next turn", async () => {
   const s = await setup();
   const fetch = vi.fn(async () => Response.json({ error: { code: "content_policy_violation" } }, { status: 400 }));
   vi.stubGlobal("fetch", fetch);
@@ -473,7 +499,7 @@ it("runs no image call after a refusal for the rest of the turn, passing the ref
   try {
     await session.bindExtensions({}); await session.setModel(faux.getModel()); await session.prompt("Make a garden image.");
     const results = (seen as { role: string; content: { text?: string }[] }[]).filter(m => m.role === "toolResult").map(m => m.content[0]?.text);
-    expect(results).toEqual(["Image generation was refused (image_refusal).", expect.stringContaining("no more image calls run in this turn")]);
+    expect(results).toEqual(["Image generation was refused (image_refusal).", expect.stringContaining("stopped for this turn")]);
     expect(fetch).toHaveBeenCalledTimes(1);
     await session.prompt("Try once more.");
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -487,6 +513,8 @@ it("keeps a content refusal as fixed metadata and stops before another endpoint"
   const result = await s.run({ action: "create", prompt: "A garden", tier: "quality" });
   expect(result).toMatchObject({ isError: true, details: { imageRefusal: { code: "image_refusal", offeringId: s.ref.offeringId } } });
   expect(JSON.stringify(result)).not.toContain("synthetic provider text");
+  const cleanup = await s.tool.execute("cleanup", { action: "clear_rejected" }, undefined, undefined, noUI);
+  expect(cleanup.details).toHaveProperty("cleared");
   expect(s.workstation.server.images).toHaveLength(0);
   const next = s.models.nextImageModel(s.ctx(), "create", { imageTier: "quality" }, s.models.offering(s.ada.id, s.ref.offeringId)!.endpoint.id);
   expect(next?.ref).toEqual(s.workstation.ref);
@@ -497,7 +525,7 @@ it("keeps a content refusal as fixed metadata and stops before another endpoint"
   s.models.setColumnTask(s.ada.id, "general", "image.create", [s.ref, paid, s.workstation.ref]);
   s.models.setFreeOnly(s.ada.id, true);
   expect(s.models.nextImageModel(s.ctx(), "create", { imageTier: "quality" }, s.models.offering(s.ada.id, s.ref.offeringId)!.endpoint.id)?.ref).toEqual(s.workstation.ref);
-  s.context({ overrides: { "image.create": [s.workstation.ref] } });
+  s.context({ localOnly: true, overrides: { "image.create": [s.workstation.ref] } });
   expect((await s.run({ action: "create", prompt: "A garden", tier: "quality" })).details).toHaveProperty("image");
 });
 

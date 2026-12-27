@@ -312,6 +312,7 @@ The web interface is the reference. Three things hold the client to it:
 | Files → Images and Videos, the Images view's grid (one `grid`) | `ui/files.rs`, `ui/images.rs` | `MediaGrid` in `web/src/Files.tsx` |
 | Viewer, its ⋯ (Copy path, Rename…, Delete…) | `ui/viewer.rs`, `ui/media.rs`, `ui/pdf.rs`, `ui/html.rs` | `web/src/Viewer.tsx` |
 | Dialogs, times, sizes | `ui/widgets.rs` | `ConfirmDialog`, `clock` in `web/src/ui.tsx`; `size` in `web/src/Transfer.tsx` |
+| Images → Negative prompt | `ui/images.rs`, `tools.rs` | `ImageModels.tsx` shows the same effective recipe value. Local overrides it for one create or edit, as the web image tool does. Host management stays in the web app. |
 | Images view: prompt box, Fast \| Quality, shape, count | `ui/images.rs` | Client only (the web makes images through the agent's image tool) |
 | Translate view | `ui/translate.rs` | Client only (the web translates through the agent's image tool, `extension/src/images.ts`) |
 | Unlock, Lock, Change passphrase…, Import…, Export… | `ui/mod.rs`, `ui/settings.rs`, `ui/files.rs` | Client only (the sealed store) |
